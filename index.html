@@ -1,0 +1,4780 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Node Workspace</title>
+<meta name="theme-color" content="#cdcfd2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nodes">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+
+<style>
+:root {
+    --bg: #cdcfd2;
+    --panel: #e3e5e7;
+    --text: #23262a;
+    --muted: #6c7075;
+    --accent: #4a4f56;
+    --accent-deep: #2f3338;
+    --line: #a9acb1;
+    --ease: cubic-bezier(.22, .8, .26, 1);
+    --shadow: 0 2px 6px #1e222826, 0 10px 24px #1e22281c;
+    --sheen: inset 0 1px 0 #ffffffb3, inset 0 -1px 0 #0000000f;
+    --noise: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .11 0 0 0 0 .13 0 0 0 .5 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --noise-soft: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .11 0 0 0 0 .13 0 0 0 .3 -.06'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --brushed: repeating-linear-gradient(90deg, #ffffff0d 0 1px, transparent 1px 3px);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+}
+
+button {
+    border: none;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+}
+
+/* ===== АНИМАЦИИ ===== */
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+@keyframes popIn {
+    from { opacity: 0; transform: translateY(-8px) scale(.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes modalIn {
+    from { opacity: 0; transform: translateY(14px) scale(.95); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nodeSpawn {
+    0%   { opacity: 0; transform: scale(.6); }
+    60%  { opacity: 1; transform: scale(1.06); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes itemIn {
+    from { opacity: 0; transform: translateX(-12px); }
+    to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes swapIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+    }
+}
+
+/* ===== РАБОЧИЙ СТОЛ ===== */
+
+#workspace {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: var(--bg);
+}
+
+#canvas {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    touch-action: none;
+    background-color: var(--bg);
+    background-image: radial-gradient(circle, #3c40464d 1.2px, transparent 1.7px);
+    background-size: 28px 28px;
+}
+
+#canvas.smooth {
+    transition: background-position .35s cubic-bezier(.2, .8, .2, 1),
+                background-size .35s cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Зернистость поверх всего стола */
+#canvas::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: var(--noise);
+    mix-blend-mode: multiply;
+    pointer-events: none;
+}
+
+/* Мягкая виньетка по краям */
+#canvas::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 55%, #282c322e 100%);
+    pointer-events: none;
+    z-index: 4;
+}
+
+/* Подвижный слой: панорамирование сдвигает только его */
+#world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    will-change: transform;
+    transform-origin: 0 0;
+}
+
+/* Плавный подъезд к ноду при переходах в режиме редактирования */
+#world.smooth {
+    transition: transform .35s cubic-bezier(.2, .8, .2, 1);
+}
+
+#connections {
+    position: absolute;
+    inset: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+    overflow: visible;
+    filter: drop-shadow(0 3px 2px #1e222833);
+}
+
+.connection {
+    fill: none;
+    stroke: #4d5258;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* ===== КНОПКИ ===== */
+
+.top-button {
+    position: fixed;
+    top: 20px;
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    background: var(--noise-soft), linear-gradient(180deg, #f6f7f8, #d9dbde);
+    border: 1px solid #adb0b5;
+    color: #33373c;
+    font-size: 23px;
+    box-shadow: var(--shadow), var(--sheen);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    transition: transform .3s var(--ease),
+                box-shadow .3s var(--ease),
+                background .3s var(--ease),
+                color .3s var(--ease),
+                opacity .3s var(--ease),
+                top .35s var(--ease);
+}
+
+/* Только что появившаяся кнопка встаёт на место без «подлёта» */
+.top-button.snap {
+    transition: transform .3s var(--ease),
+                box-shadow .3s var(--ease),
+                background .3s var(--ease),
+                color .3s var(--ease),
+                opacity .3s var(--ease);
+}
+
+.top-button:hover:not(:disabled) {
+    background: var(--noise-soft), linear-gradient(180deg, #ffffff, #e3e5e7);
+    transform: translateY(-2px) scale(1.04);
+    box-shadow: 0 4px 10px #1e222829, 0 14px 28px #1e222824, var(--sheen);
+}
+
+.top-button:active:not(:disabled) {
+    transform: translateY(0) scale(.95);
+    transition-duration: .1s;
+}
+
+.top-button:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+#menuButton {
+    left: 20px;
+}
+
+#actionButton {
+    right: 20px;
+}
+
+/* Кнопка режима перемещения — рядом с кнопкой обновления */
+#moveButton {
+    top: 76px;
+    right: 20px;
+}
+
+.top-button.active {
+    background: var(--noise-soft), linear-gradient(180deg, #5d626a, #3b4046);
+    border-color: #2b2f34;
+    color: #f2f3f4;
+    box-shadow: inset 0 2px 5px #0000004d, 0 2px 6px #1e222826;
+}
+
+/* Всплывающее подтверждение сброса слева от кнопки ↻ */
+.reset-confirm {
+    position: fixed;
+    top: 20px;
+    right: 76px;
+    height: 46px;
+    padding: 0 20px;
+    border-radius: 13px;
+    background: var(--noise-soft), linear-gradient(180deg, #5d626a, #33373c);
+    border: 1px solid #25282c;
+    color: #f2f3f4;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px #1e222840, inset 0 1px 0 #ffffff26;
+    z-index: 20;
+    opacity: 0;
+    transform: translateX(16px) scale(.92);
+    transform-origin: right center;
+    pointer-events: none;
+    transition: opacity .3s var(--ease),
+                transform .35s var(--ease),
+                filter .25s,
+                box-shadow .25s var(--ease);
+}
+
+.reset-confirm.show {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+}
+
+.reset-confirm.show:hover {
+    filter: brightness(1.1);
+    box-shadow: 0 8px 18px #1e222855, inset 0 1px 0 #ffffff26;
+}
+
+.reset-confirm.show:active {
+    transform: scale(.97);
+}
+
+/* Плавное скрытие и появление кнопок */
+.top-button.is-hidden {
+    opacity: 0;
+    transform: scale(.7);
+    pointer-events: none;
+}
+
+#historyBar.is-hidden .top-button {
+    opacity: 0;
+    transform: scale(.7);
+    pointer-events: none;
+}
+
+#undoButton { transition-delay: 0s; }
+#redoButton { transition-delay: .04s; }
+
+/* В режиме редактирования правые кнопки скрыты — их место занимает панель */
+body.editing #actionButton,
+body.editing #resizeButton,
+body.editing #moveButton,
+body.editing #deleteNodeButton {
+    opacity: 0;
+    transform: scale(.7);
+    pointer-events: none;
+}
+
+/* ===== НОДЫ ===== */
+
+.node {
+    position: absolute;
+    width: 190px;
+    min-height: 70px;
+    background: var(--noise-soft), var(--brushed), linear-gradient(180deg, var(--n-top, #fbfbfc), var(--n-bot, #e1e3e6));
+    border: 1px solid var(--n-border, #aeb1b6);
+    border-radius: 14px;
+    box-shadow: var(--shadow), var(--sheen);
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: none;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    transition: opacity .35s var(--ease),
+                transform .3s var(--ease),
+                box-shadow .3s var(--ease);
+}
+
+.node.spawn {
+    animation: nodeSpawn .5s var(--ease);
+}
+
+.node.selected {
+    box-shadow: 0 0 0 2px #4a4f56,
+                0 0 0 7px #4a4f562b,
+                0 16px 30px #1e222833,
+                var(--sheen);
+    transform: scale(1.07);
+    z-index: 6;
+}
+
+/* На рабочем столе у нода показано только название */
+.node-title {
+    padding: 14px 18px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: .01em;
+    text-align: center;
+    line-height: 1.3;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    cursor: grab;
+    color: var(--n-text, #23262a);
+    text-shadow: var(--n-tshadow, 0 1px 0 #ffffffb3);
+    transition: color .3s var(--ease);
+}
+
+/* Режим редактирования: выбранный нод в центре, остальные приглушены */
+body.editing .node:not(.selected) {
+    opacity: .38;
+}
+
+body.editing .node.selected {
+    box-shadow: 0 0 0 2px #4a4f56,
+                0 0 0 9px #4a4f5626,
+                0 20px 40px #1e222840,
+                var(--sheen);
+}
+
+.node-port {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffffff, #9a9ea4 55%, #5b6066);
+    border: 2px solid #eceeef;
+    box-shadow: 0 1px 3px #1e222859;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.node-port.input {
+    left: -8px;
+}
+
+.node-port.output {
+    right: -8px;
+}
+
+/* Ручки изменения размера: по краям и в углах выбранного нода */
+.rz {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: 5px;
+    background: linear-gradient(180deg, #ffffff, #cfd2d5);
+    border: 2px solid #4a4f56;
+    box-shadow: 0 2px 5px #1e222859;
+    display: none;
+    z-index: 7;
+    touch-action: none;
+}
+
+body.resizing .node.selected .rz {
+    display: block;
+    animation: fadeIn .25s ease;
+}
+
+body.resizing .node.selected {
+    transform: none;
+}
+
+.rz-nw { left: -9px; top: -9px; cursor: nwse-resize; }
+.rz-n  { left: calc(50% - 8px); top: -9px; cursor: ns-resize; }
+.rz-ne { right: -9px; top: -9px; cursor: nesw-resize; }
+.rz-e  { right: -9px; top: calc(50% - 8px); cursor: ew-resize; }
+.rz-se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+.rz-s  { left: calc(50% - 8px); bottom: -9px; cursor: ns-resize; }
+.rz-sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+.rz-w  { left: -9px; top: calc(50% - 8px); cursor: ew-resize; }
+
+/* Палитра цвета нода */
+.color-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.swatch {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2px solid #eceeef;
+    box-shadow: 0 2px 5px #1e22284d, inset 0 1px 0 #ffffff40;
+    transition: transform .25s var(--ease), box-shadow .25s var(--ease);
+}
+
+.swatch:hover {
+    transform: scale(1.15);
+}
+
+.swatch.selected {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 2px #eceeef, 0 0 0 4px #4a4f56, 0 3px 8px #1e222859;
+}
+
+/* ===== ЛЕВАЯ ПАНЕЛЬ СЕССИЙ ===== */
+
+#sessionPanel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: 290px;
+    background: var(--noise-soft), linear-gradient(180deg, #eceeef, #dcdee1);
+    border-right: 1px solid #b3b6ba;
+    z-index: 30;
+    padding: 20px;
+    transform: translateX(-105%);
+    transition: transform .4s var(--ease);
+    display: flex;
+    flex-direction: column;
+    box-shadow: 8px 0 30px #1e222826;
+}
+
+#sessionPanel.open {
+    transform: translateX(0);
+}
+
+.panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 25px;
+}
+
+.panel-title {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.close-button {
+    width: 35px;
+    height: 35px;
+    border-radius: 10px;
+    background: var(--noise-soft), linear-gradient(180deg, #f4f5f6, #d6d8db);
+    border: 1px solid #adb0b5;
+    box-shadow: 0 1px 3px #1e22281f, var(--sheen);
+    font-size: 19px;
+    flex: none;
+    transition: transform .25s var(--ease), background .25s var(--ease);
+}
+
+.close-button:hover {
+    background: var(--noise-soft), linear-gradient(180deg, #ffffff, #e2e4e6);
+    transform: scale(1.08);
+}
+
+.close-button:active {
+    transform: scale(.94);
+}
+
+.new-session-button {
+    width: 100%;
+    padding: 13px;
+    border-radius: 11px;
+    background: var(--noise-soft), linear-gradient(180deg, #f2f3f4, #d4d6d9);
+    border: 1px solid #adb0b5;
+    box-shadow: 0 1px 3px #1e22281f, var(--sheen);
+    font-weight: 700;
+    margin-top: 10px;
+    transition: transform .25s var(--ease), background .25s var(--ease), box-shadow .25s var(--ease);
+}
+
+.new-session-button:hover {
+    background: var(--noise-soft), linear-gradient(180deg, #ffffff, #dfe1e4);
+    transform: translateY(-1px);
+    box-shadow: 0 5px 12px #1e222824, var(--sheen);
+}
+
+.new-session-button:active {
+    transform: scale(.98);
+}
+
+.session-heading {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 12px;
+    letter-spacing: .06em;
+}
+
+#sessionList {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-bottom: 15px;
+    mask-image: linear-gradient(
+        to bottom,
+        black 85%,
+        transparent 100%
+    );
+}
+
+.session-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    gap: 8px;
+    border: 1px solid transparent;
+    animation: itemIn .4s var(--ease) both;
+    transition: background .25s var(--ease), border-color .25s var(--ease), transform .25s var(--ease);
+}
+
+.session-item:hover {
+    background: #ffffff80;
+    border-color: #c3c6ca;
+    transform: translateX(3px);
+}
+
+.session-item.active {
+    background: linear-gradient(180deg, #ffffffb3, #ffffff66);
+    border-color: #a9acb1;
+    font-weight: 700;
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.session-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    flex: 1;
+}
+
+.rename-button {
+    background: transparent;
+    font-size: 15px;
+    opacity: .55;
+    padding: 4px;
+    transition: opacity .2s, transform .25s var(--ease);
+}
+
+.rename-button:hover {
+    opacity: 1;
+    transform: scale(1.15) rotate(-8deg);
+}
+
+/* Нижний ряд панели: выход слева (компактный), новая сессия справа */
+.panel-footer {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.panel-footer .new-session-button {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    margin-top: 0;
+}
+
+.exit-button {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 13px;
+    border-radius: 11px;
+    background: var(--noise-soft), linear-gradient(180deg, #f2f3f4, #d4d6d9);
+    border: 1px solid #adb0b5;
+    box-shadow: 0 1px 3px #1e22281f, var(--sheen);
+    font-weight: 700;
+    font-size: 13px;
+    color: #4a4f56;
+    transition: transform .25s var(--ease), background .25s var(--ease), box-shadow .25s var(--ease), color .25s var(--ease);
+}
+
+.exit-button:hover {
+    background: var(--noise-soft), linear-gradient(180deg, #ffffff, #dfe1e4);
+    color: #23262a;
+    transform: translateY(-1px);
+    box-shadow: 0 5px 12px #1e222824, var(--sheen);
+}
+
+.exit-button:active {
+    transform: scale(.96);
+}
+
+.exit-text {
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.4;
+}
+
+#exitScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    background: var(--noise-soft), linear-gradient(180deg, #eceeef, #d4d6d9);
+    color: #33373c;
+    text-align: center;
+    padding: 30px;
+}
+
+#exitScreen.show {
+    display: flex;
+    animation: fadeIn .3s ease;
+}
+
+#exitScreen .exit-title {
+    font-size: 20px;
+    font-weight: 700;
+}
+
+#exitScreen .confirm-button {
+    padding: 12px 26px;
+    border-radius: 11px;
+}
+
+/* ===== ПРАВАЯ ПАНЕЛЬ РЕДАКТИРОВАНИЯ ===== */
+
+#editorPanel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    height: 100%;
+    width: clamp(320px, 42vw, 520px);
+    background: var(--noise-soft), linear-gradient(180deg, #eceeef, #dcdee1);
+    border-left: 1px solid #b3b6ba;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(105%);
+    transition: transform .45s var(--ease);
+    box-shadow: -8px 0 30px #1e222826;
+}
+
+#editorPanel.open {
+    transform: translateX(0);
+}
+
+.editor-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    background: var(--noise), var(--brushed), linear-gradient(180deg, #bcbfc3, #a8abb0);
+    border-bottom: 1px solid #8f9297;
+    box-shadow: inset 0 1px 0 #ffffff80, 0 2px 8px #1e222826;
+    flex: none;
+}
+
+.nav-arrow {
+    position: relative;
+    width: 46px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--noise-soft), linear-gradient(180deg, #fafafb, #dcdee1);
+    border: 1px solid #8f9297;
+    box-shadow: 0 1px 3px #1e22282e, var(--sheen);
+    font-size: 20px;
+    color: #33373c;
+    flex: none;
+    transition: transform .25s var(--ease), background .25s var(--ease), color .25s var(--ease), opacity .25s;
+}
+
+.nav-arrow:hover:not(:disabled) {
+    background: var(--noise-soft), linear-gradient(180deg, #ffffff, #e6e8ea);
+    transform: translateY(-1px) scale(1.05);
+}
+
+.nav-arrow:active:not(:disabled) {
+    transform: scale(.93);
+}
+
+.nav-arrow:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+.nav-arrow.open {
+    background: var(--noise-soft), linear-gradient(180deg, #5d626a, #3b4046);
+    color: #f2f3f4;
+}
+
+.nav-badge {
+    position: absolute;
+    top: -7px;
+    right: -6px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--accent-deep);
+    border: 1px solid #e6e8ea;
+    color: white;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+}
+
+.nav-badge:empty {
+    display: none;
+}
+
+.nav-current {
+    flex: 1;
+    max-width: 200px;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--noise-soft), linear-gradient(180deg, #fbfbfc, #e3e5e7);
+    border: 1px solid #8f9297;
+    box-shadow: inset 0 2px 4px #1e222824;
+    font-size: 13px;
+    font-weight: 700;
+    color: #33373c;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background .25s var(--ease);
+}
+
+.nav-current:hover {
+    background: var(--noise-soft), linear-gradient(180deg, #ffffff, #eceeef);
+}
+
+.nav-popover {
+    display: none;
+    position: absolute;
+    top: 64px;
+    left: 12px;
+    right: 12px;
+    max-height: 50%;
+    overflow-y: auto;
+    background: var(--noise-soft), linear-gradient(180deg, #fbfbfc, #eceeef);
+    border: 1px solid #a9acb1;
+    border-radius: 13px;
+    box-shadow: 0 14px 34px #1e222840;
+    padding: 6px;
+    z-index: 5;
+}
+
+.nav-popover.open {
+    display: block;
+    animation: popIn .28s var(--ease);
+}
+
+.nav-popover-title {
+    padding: 8px 10px 6px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.nav-item {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border-radius: 9px;
+    background: transparent;
+    text-align: left;
+    transition: background .2s var(--ease), transform .25s var(--ease);
+}
+
+.nav-item:hover {
+    background: #dadcdf;
+    transform: translateX(3px);
+}
+
+.nav-item-name {
+    font-size: 14px;
+    font-weight: 700;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.nav-item-desc {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--muted);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.nav-item-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 5px;
+}
+
+.nav-item-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #eceeef;
+    box-shadow: 0 1px 3px #1e22284d, inset 0 1px 0 #ffffff40;
+    flex: none;
+}
+
+.nav-item-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 6px;
+    background: #cfd1d4;
+    font-size: 11px;
+    color: #4a4f56;
+}
+
+.editor-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 18px 22px 22px;
+    overflow-y: auto;
+}
+
+.editor-body.swap {
+    animation: swapIn .35s var(--ease);
+}
+
+.nav-hint {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.editor-label {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    margin: 16px 0 8px;
+}
+
+.editor-input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #b3b6ba;
+    border-radius: 10px;
+    outline: none;
+    background: var(--noise-soft), linear-gradient(180deg, #f2f3f4, #fbfbfc);
+    box-shadow: inset 0 2px 4px #1e22281a;
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--text);
+    transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
+}
+
+.editor-input:focus {
+    border-color: #5d626a;
+    box-shadow: inset 0 2px 4px #1e22281a, 0 0 0 4px #4a4f5624;
+}
+
+#nodeName {
+    font-size: 18px;
+    font-weight: 700;
+}
+
+#nodeDescription {
+    flex: 1;
+    min-height: 90px;
+    resize: none;
+    line-height: 1.5;
+}
+
+.save-button {
+    width: 100%;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--noise-soft), linear-gradient(180deg, #5d626a, #33373c);
+    border: 1px solid #25282c;
+    color: #f2f3f4;
+    margin-top: 16px;
+    flex: none;
+    box-shadow: 0 3px 8px #1e222833, inset 0 1px 0 #ffffff26;
+    transition: transform .25s var(--ease), box-shadow .25s var(--ease), filter .25s;
+}
+
+.save-button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 16px #1e222840, inset 0 1px 0 #ffffff26;
+    filter: brightness(1.08);
+}
+
+.save-button:active {
+    transform: scale(.98);
+}
+
+/* Узкие экраны: панель выезжает снизу, нод остаётся сверху */
+@media (max-width: 700px) {
+    #editorPanel {
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: 56%;
+        border-left: none;
+        border-top: 1px solid #b3b6ba;
+        transform: translateY(105%);
+        box-shadow: 0 -8px 30px #1e222826;
+    }
+
+    #editorPanel.open {
+        transform: translateY(0);
+    }
+
+    .nav-popover {
+        max-height: 70%;
+    }
+}
+
+/* ===== МОДАЛЬНОЕ ОКНО ===== */
+
+#modal, #exitModal {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: #1e222873;
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+
+#modal.open, #exitModal.open {
+    display: flex;
+    animation: fadeIn .25s ease;
+}
+
+.modal-box {
+    width: min(360px, calc(100% - 35px));
+    padding: 25px;
+    background: var(--noise-soft), linear-gradient(180deg, #f1f2f3, #dfe1e3);
+    border: 1px solid #a9acb1;
+    border-radius: 16px;
+    box-shadow: 0 24px 60px #1e222859, var(--sheen);
+}
+
+#modal.open .modal-box, #exitModal.open .modal-box {
+    animation: modalIn .38s var(--ease);
+}
+
+.modal-title {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 20px;
+}
+
+.modal-input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #b3b6ba;
+    border-radius: 10px;
+    outline: none;
+    background: linear-gradient(180deg, #f2f3f4, #fbfbfc);
+    box-shadow: inset 0 2px 4px #1e22281a;
+    font-family: inherit;
+    transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
+}
+
+.modal-input:focus {
+    border-color: #5d626a;
+    box-shadow: inset 0 2px 4px #1e22281a, 0 0 0 4px #4a4f5624;
+}
+
+.modal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.modal-delete {
+    grid-column: 1 / -1;
+}
+
+.modal-actions button {
+    padding: 11px;
+    border-radius: 10px;
+    transition: transform .25s var(--ease), box-shadow .25s var(--ease), filter .25s;
+}
+
+.modal-actions button:hover {
+    transform: translateY(-1px);
+}
+
+.modal-actions button:active {
+    transform: scale(.97);
+}
+
+.cancel-button {
+    background: var(--noise-soft), linear-gradient(180deg, #f4f5f6, #d6d8db);
+    border: 1px solid #adb0b5;
+    box-shadow: 0 1px 3px #1e22281f, var(--sheen);
+}
+
+.confirm-button {
+    background: var(--noise-soft), linear-gradient(180deg, #5d626a, #33373c);
+    border: 1px solid #25282c;
+    color: #f2f3f4;
+    box-shadow: 0 3px 8px #1e222833, inset 0 1px 0 #ffffff26;
+}
+
+.confirm-button:hover {
+    filter: brightness(1.08);
+}
+
+@media (max-width: 600px) {
+    #sessionPanel {
+        width: min(290px, 85vw);
+    }
+
+    .node {
+        width: 165px;
+    }
+}
+    /* Запрет зума самой страницы браузером (двойной тап, щипок вне стола) */
+html, body {
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+/* iOS Safari приближает страницу при фокусе на поле, если шрифт меньше 16px */
+input, textarea {
+    font-size: 16px !important;
+}
+
+/* ===== НИТИ: выбор, разрыв ===== */
+
+.connection {
+    transition: stroke .25s var(--ease), stroke-width .25s var(--ease);
+}
+
+.connection.selected {
+    stroke: #23262a;
+    stroke-width: 3.6;
+}
+
+.connection.temp {
+    stroke-dasharray: 7 8;
+    opacity: .85;
+}
+
+/* Невидимая широкая линия, чтобы нить легко было нажать пальцем */
+.conn-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 26;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+.conn-hit:hover + .connection {
+    stroke: #2b2f34;
+    stroke-width: 3.2;
+}
+
+@keyframes connDraw {
+    from { stroke-dashoffset: 1; }
+    to   { stroke-dashoffset: 0; }
+}
+
+.connection.conn-draw {
+    stroke-dasharray: 1;
+    animation: connDraw .6s var(--ease) both;
+}
+
+/* Кнопка «Разорвать связь» посередине выбранной нити */
+.float-pill {
+    position: fixed;
+    z-index: 22;
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 20px;
+    background: var(--noise-soft), linear-gradient(180deg, #5d626a, #33373c);
+    border: 1px solid #25282c;
+    color: #f2f3f4;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 6px 16px #1e222845, inset 0 1px 0 #ffffff26;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(.8);
+    transition: opacity .25s var(--ease), transform .3s var(--ease), filter .25s;
+}
+
+.float-pill.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, -50%) scale(1);
+}
+
+.float-pill.show:hover {
+    filter: brightness(1.12);
+}
+
+.float-pill.show:active {
+    transform: translate(-50%, -50%) scale(.96);
+}
+
+/* ===== ВЫБОР НЕСКОЛЬКИХ НОДОВ ===== */
+
+.node.multi-selected {
+    box-shadow: 0 0 0 2px #4a4f56,
+                0 0 0 7px #4a4f562b,
+                0 12px 26px #1e222833,
+                var(--sheen);
+    transform: scale(1.04);
+    z-index: 6;
+}
+
+.group-palette {
+    position: fixed;
+    top: 76px;
+    right: 76px;
+    max-width: min(264px, calc(100vw - 100px));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--noise-soft), linear-gradient(180deg, #fbfbfc, #eceeef);
+    border: 1px solid #a9acb1;
+    box-shadow: 0 14px 34px #1e222840;
+    z-index: 21;
+    opacity: 0;
+    transform: translateX(16px) scale(.92);
+    transform-origin: right top;
+    pointer-events: none;
+    transition: opacity .3s var(--ease), transform .35s var(--ease);
+}
+
+.group-palette.show {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+}
+
+body.editing #multiButton,
+body.editing #colorGroupButton,
+body.editing #unlinkGroupButton {
+    opacity: 0;
+    transform: scale(.7);
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="workspace">
+
+    <button class="top-button" id="menuButton"
+        title="Сессии">☰</button>
+
+    <button class="top-button" id="actionButton"
+        title="Новая временная сессия">↻</button>
+
+    <!-- ПОДТВЕРЖДЕНИЕ СБРОСА: всплывает слева от кнопки обновления -->
+    <button class="reset-confirm" id="resetConfirm">Сбросить сессию?</button>
+
+    <!-- КНОПКА РЕЖИМА ПЕРЕМЕЩЕНИЯ НОДОВ -->
+    <button class="top-button" id="moveButton"
+        title="Режим перемещения нодов">✥</button>
+
+    <!-- КНОПКА УДАЛЕНИЯ НОДА (под кнопкой редактирования, на одной вертикали) -->
+    <!-- КНОПКА РАЗМЕРА НОДА (между редактированием и удалением) -->
+    <button class="top-button is-hidden" id="resizeButton"
+        title="Изменить размер нода"
+        style="top: 76px; right: 20px;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+
+    <button class="top-button is-hidden" id="deleteNodeButton"
+        title="Удалить нод"
+        style="top: 132px; right: 20px;">🗑</button>
+
+    <!-- ВЫБОР НЕСКОЛЬКИХ НОДОВ (внизу правого столбца) -->
+    <button class="top-button" id="multiButton"
+        title="Выбрать несколько нодов"
+        style="top: 244px; right: 20px;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="11" height="11" rx="3"/><rect x="10" y="10" width="11" height="11" rx="3"/></svg><span class="nav-badge" id="multiBadge"></span></button>
+
+    <!-- Действия над выбранными нодами (те же места, что у ✎ и размера) -->
+    <button class="top-button is-hidden" id="colorGroupButton"
+        title="Цвет выбранных нодов"
+        style="top: 20px; right: 20px;">🎨</button>
+
+    <button class="top-button is-hidden" id="unlinkGroupButton"
+        title="Разорвать связи между выбранными нодами"
+        style="top: 76px; right: 20px;">✂</button>
+
+    <div class="group-palette" id="groupPalette"></div>
+
+    <button class="float-pill" id="unlinkConn">✂ Разорвать связь</button>
+
+    <div id="canvas">
+        <div id="world">
+            <svg id="connections"></svg>
+        </div>
+    </div>
+
+    <!-- НАЗАД / ВПЕРЁД: под кнопкой перемещения, видны, когда ничего не выбрано -->
+    <div id="historyBar">
+        <button class="top-button" id="undoButton" title="Назад"
+            style="top: 132px; right: 20px;">↶</button>
+        <button class="top-button" id="redoButton" title="Вперёд"
+            style="top: 188px; right: 20px;">↷</button>
+    </div>
+
+</div>
+
+<!-- LEFT PANEL -->
+
+<aside id="sessionPanel">
+
+    <div class="panel-header">
+        <div class="panel-title">Мои сессии</div>
+        <button class="close-button" id="closeSessionPanel">×</button>
+    </div>
+
+    <div class="session-heading">НЕДАВНИЕ</div>
+
+    <div id="sessionList"></div>
+
+    <button class="new-session-button" id="saveSession"
+        style="display: none;">
+        Сохранить сессию
+    </button>
+
+    <div class="panel-footer">
+        <button class="exit-button" id="exitApp" title="Выйти из приложения">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/><path d="M12 2v10"/></svg>
+            Выйти
+        </button>
+
+        <button class="new-session-button" id="newSession">
+            + Новая сессия
+        </button>
+    </div>
+
+</aside>
+
+<!-- RIGHT EDITOR -->
+
+<aside id="editorPanel">
+
+    <div class="editor-topbar">
+        <button class="nav-arrow" id="navPrev">←<span class="nav-badge" id="navPrevBadge"></span></button>
+        <button class="nav-current" id="navCurrent" title="Показать нод по центру"></button>
+        <button class="nav-arrow" id="navNext">→<span class="nav-badge" id="navNextBadge"></span></button>
+        <button class="close-button" id="closeEditor">×</button>
+    </div>
+
+    <div class="nav-popover" id="navPopover"></div>
+
+    <div class="editor-body">
+
+        <div class="nav-hint" id="navHint"></div>
+
+        <label class="editor-label">Название нода</label>
+        <input class="editor-input" id="nodeName">
+
+        <label class="editor-label">Цвет нода</label>
+        <div class="color-row" id="colorRow"></div>
+
+        <label class="editor-label">Описание</label>
+        <textarea class="editor-input" id="nodeDescription"
+            placeholder="Введите описание"></textarea>
+
+        <button class="save-button" id="saveNode">
+            Сохранить изменения
+        </button>
+
+    </div>
+
+</aside>
+
+<!-- MODAL -->
+
+<div id="modal">
+    <div class="modal-box">
+
+        <div class="modal-title" id="modalTitle">Название новой сессии</div>
+
+        <input class="modal-input" id="sessionName"
+            placeholder="Введите название">
+
+        <div class="modal-actions">
+            <button class="confirm-button" id="confirmModal">
+                Сохранить
+            </button>
+
+            <button class="cancel-button" id="cancelModal">
+                Отмена
+            </button>
+
+            <button class="cancel-button modal-delete" id="deleteSession"
+                style="display: none;">
+                Удалить
+            </button>
+        </div>
+
+    </div>
+</div>
+
+<!-- ПОДТВЕРЖДЕНИЕ ВЫХОДА -->
+
+<div id="exitModal">
+    <div class="modal-box">
+        <div class="modal-title">Выйти из приложения?</div>
+        <div class="exit-text">Вы уверены, что хотите выйти?</div>
+        <div class="modal-actions">
+            <button class="confirm-button" id="confirmExit">Выйти</button>
+            <button class="cancel-button" id="cancelExit">Отмена</button>
+        </div>
+    </div>
+</div>
+
+<div id="exitScreen">
+    <div class="exit-title">Вы вышли из приложения</div>
+    <div class="exit-text">Эту вкладку теперь можно закрыть.</div>
+    <button class="confirm-button" id="returnFromExit">Вернуться</button>
+</div>
+
+<script>
+/* ELEMENTS */
+
+const canvas = document.getElementById("canvas");
+const world = document.getElementById("world");
+const svg = document.getElementById("connections");
+
+const sessionPanel = document.getElementById("sessionPanel");
+const editorPanel = document.getElementById("editorPanel");
+
+const actionButton = document.getElementById("actionButton");
+const moveButton = document.getElementById("moveButton");
+const resizeButton = document.getElementById("resizeButton");
+const colorRow = document.getElementById("colorRow");
+const deleteNodeButtonEl = document.getElementById("deleteNodeButton");
+const multiButton = document.getElementById("multiButton");
+const multiBadge = document.getElementById("multiBadge");
+const colorGroupButton = document.getElementById("colorGroupButton");
+const unlinkGroupButton = document.getElementById("unlinkGroupButton");
+
+const historyBar = document.getElementById("historyBar");
+const undoButton = document.getElementById("undoButton");
+const redoButton = document.getElementById("redoButton");
+
+const nameInput = document.getElementById("nodeName");
+const descInput = document.getElementById("nodeDescription");
+const navPrev = document.getElementById("navPrev");
+const navNext = document.getElementById("navNext");
+const navCurrent = document.getElementById("navCurrent");
+const navPopover = document.getElementById("navPopover");
+
+const STORAGE_KEY = "node_workspace_sessions_v1";
+const TEMP_KEY = "node_workspace_temp_v1";
+const TEMP_TIME_KEY = "node_workspace_temp_closed_v1";
+
+const TEMP_DURATION = 5 * 60 * 1000;
+
+let nodes = [];
+let connections = [];
+
+let selectedNode = null;
+let currentSessionId = null;
+let savedSessions = [];
+
+let nextNodeId = 1;
+let pressTimer = null;
+let connecting = false;
+let pointerStart = null;
+
+/* Выбор нескольких нодов, выбранная нить, анимация новой нити */
+let multiMode = false;
+const multiSelected = new Set();
+let selectedConn = null;
+let ropeAnimateNew = false;
+let tempEnd = null;
+
+/* VIEW (панорамирование), режим перемещения */
+
+let view = { x: 0, y: 0, scale: 1 };
+let preEditView = null;
+
+const MIN_SCALE = 0.3;
+const MAX_SCALE = 3;
+
+/* Зум: колесо мыши (ПК) и щипок двумя пальцами (touch) */
+const touches = new Map();
+let pinch = null;
+let panning = null;
+let moveMode = false;
+let dragging = null;
+let lastPointer = { x: 0, y: 0 };
+let autoPanFrame = 0;
+let suppressClick = false;
+
+/* Режим редактирования и навигация по связям */
+
+let editing = false;
+let arrivedFrom = null;
+let smoothTimer = 0;
+
+const EDGE_ZONE = 60;
+const EDGE_SPEED = 18;
+
+function lastPointerWorld() {
+
+    const rect = canvas.getBoundingClientRect();
+
+    return {
+        x: (lastPointer.x - rect.left - view.x) / view.scale,
+        y: (lastPointer.y - rect.top - view.y) / view.scale
+    };
+}
+
+function applyView() {
+    world.style.transform =
+        `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`;
+
+    // Сетка из точек двигается и масштабируется вместе со столом
+    const grid = 28 * view.scale;
+
+    canvas.style.backgroundSize = `${grid}px ${grid}px`;
+    canvas.style.backgroundPosition = `${view.x}px ${view.y}px`;
+
+    positionUnlink();
+    saveViewSoon();
+}
+
+function requestConnectionsRender() {
+    wakeRopes();
+}
+
+/* STORAGE */
+
+/* ЛОКАЛЬНЫЙ КЭШ ПОЛЬЗОВАТЕЛЯ (localStorage в этом браузере/устройстве):
+   — сохранённые сессии;
+   — текущее рабочее поле (ноды, связи, цвета, размеры, активная сессия);
+   — положение и масштаб стола;
+   — история «Назад / Вперёд».
+   Всё восстанавливается при следующем открытии, без ограничения по времени. */
+
+const CACHE_KEY = "node_workspace_cache_v2";
+const CACHE_HISTORY_MAX = 40;
+
+let cachedHistory = null;
+let viewSaveTimer = 0;
+
+function safeSetItem(key, value) {
+    try {
+        localStorage.setItem(key, value);
+        return true;
+    } catch {
+        // Хранилище переполнено или недоступно — приложение продолжает работать
+        return false;
+    }
+}
+
+function historyForCache() {
+
+    let entries = hist.entries;
+    let index = hist.index;
+
+    if (entries.length > CACHE_HISTORY_MAX) {
+        const cut = entries.length - CACHE_HISTORY_MAX;
+        entries = entries.slice(cut);
+        index -= cut;
+    }
+
+    return index >= 0 ? { entries, index } : null;
+}
+
+function saveTemporary() {
+
+    const data = {
+        version: 2,
+        savedAt: Date.now(),
+        nodes,
+        connections,
+        nextNodeId,
+        currentSessionId,
+        // В режиме редактирования сохраняем вид стола до приближения к ноду
+        view: editing && preEditView ? preEditView : view,
+        history: historyForCache()
+    };
+
+    if (!safeSetItem(CACHE_KEY, JSON.stringify(data))) {
+        // Если история не помещается, сохраняем без неё
+        data.history = null;
+        safeSetItem(CACHE_KEY, JSON.stringify(data));
+    }
+}
+
+// Положение и масштаб стола сохраняются с небольшой задержкой
+function saveViewSoon() {
+    clearTimeout(viewSaveTimer);
+    viewSaveTimer = setTimeout(saveTemporary, 400);
+}
+
+function restoreTemporary() {
+
+    try {
+        let data = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+
+        // Старый формат кэша (до версии 2)
+        if (!data) {
+            data = JSON.parse(localStorage.getItem(TEMP_KEY) || "null");
+        }
+
+        if (!data) return false;
+
+        nodes = data.nodes || [];
+        connections = data.connections || [];
+        nextNodeId = data.nextNodeId || 1;
+        currentSessionId = data.currentSessionId || null;
+
+        if (
+            data.view &&
+            Number.isFinite(data.view.x) &&
+            Number.isFinite(data.view.y) &&
+            Number.isFinite(data.view.scale)
+        ) {
+            view = {
+                x: data.view.x,
+                y: data.view.y,
+                scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, data.view.scale))
+            };
+        }
+
+        cachedHistory = data.history || null;
+
+        return true;
+
+    } catch {
+        clearTemporary();
+        return false;
+    }
+}
+
+function clearTemporary() {
+    localStorage.removeItem(CACHE_KEY);
+    localStorage.removeItem(TEMP_KEY);
+    localStorage.removeItem(TEMP_TIME_KEY);
+    cachedHistory = null;
+}
+
+function markTemporaryClosed() {
+    saveTemporary();
+}
+
+/* Уникальный id сессии: работает и без HTTPS (randomUUID доступен не везде) */
+function newId() {
+
+    if (window.crypto && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+
+    const bytes = new Uint8Array(16);
+
+    if (window.crypto && crypto.getRandomValues) {
+        crypto.getRandomValues(bytes);
+    } else {
+        for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function loadSessions() {
+    try {
+        savedSessions = JSON.parse(
+            localStorage.getItem(STORAGE_KEY) || "[]"
+        );
+    } catch {
+        savedSessions = [];
+    }
+}
+
+function saveSessions() {
+    safeSetItem(
+        STORAGE_KEY,
+        JSON.stringify(savedSessions)
+    );
+}
+
+/* HISTORY: «Назад» / «Вперёд» (как «Отменить / Повторить» в Figma, Miro, Notion)
+   — каждое действие (создание, удаление, правка, перемещение, связь) = один шаг;
+   — перемещение нода за одно удержание = один шаг;
+   — после нового действия шаги «вперёд» сбрасываются;
+   — панорамирование и выделение в историю не попадают. */
+
+const HISTORY_LIMIT = 100;
+
+let hist = { entries: [], index: -1 };
+
+let spawnId = null;
+
+function takeSnapshot() {
+    return JSON.stringify({ nodes, connections, nextNodeId });
+}
+
+function resetHistory() {
+    hist.entries = [{ snap: takeSnapshot(), label: "" }];
+    hist.index = 0;
+    updateHistoryButtons();
+}
+
+function commitHistory(label) {
+
+    const snap = takeSnapshot();
+    const current = hist.entries[hist.index];
+
+    if (current && current.snap === snap) return;
+
+    hist.entries.length = hist.index + 1;
+    hist.entries.push({ snap, label });
+
+    if (hist.entries.length > HISTORY_LIMIT + 1) {
+        hist.entries.shift();
+    }
+
+    hist.index = hist.entries.length - 1;
+
+    updateHistoryButtons();
+}
+
+function updateHistoryButtons() {
+
+    const canUndo = hist.index > 0;
+    const canRedo = hist.index < hist.entries.length - 1;
+
+    undoButton.disabled = !canUndo;
+    redoButton.disabled = !canRedo;
+
+    undoButton.title = canUndo
+        ? "Назад: " + hist.entries[hist.index].label
+        : "Нечего отменять";
+
+    redoButton.title = canRedo
+        ? "Вперёд: " + hist.entries[hist.index + 1].label
+        : "Нечего возвращать";
+}
+
+function applySnapshot(snap) {
+
+    const state = JSON.parse(snap);
+
+    if (selectedNode !== null) closeEditor();
+
+    dragging = null;
+    spring = null;
+
+    nodes = state.nodes;
+    connections = state.connections;
+    nextNodeId = state.nextNodeId;
+
+    multiSelected.forEach(id => {
+        if (!state.nodes.some(n => n.id === id)) multiSelected.delete(id);
+    });
+
+    resetRopes();
+    renderNodes();
+    renderConnections();
+    updateButtons();
+
+    saveTemporary();
+    updateSavedSession();
+}
+
+function undo() {
+
+    if (hist.index <= 0) return;
+
+    const entry = hist.entries[hist.index];
+
+    hist.index--;
+
+    applySnapshot(hist.entries[hist.index].snap);
+    updateHistoryButtons();
+
+}
+
+function redo() {
+
+    if (hist.index >= hist.entries.length - 1) return;
+
+    hist.index++;
+
+    const entry = hist.entries[hist.index];
+
+    applySnapshot(entry.snap);
+    updateHistoryButtons();
+
+}
+
+undoButton.onclick = undo;
+redoButton.onclick = redo;
+
+/* ВЫХОД ИЗ ПРИЛОЖЕНИЯ */
+
+const exitModal = document.getElementById("exitModal");
+const exitScreen = document.getElementById("exitScreen");
+
+function openExitModal() {
+    exitModal.classList.add("open");
+    document.getElementById("cancelExit").focus();
+}
+
+function closeExitModal() {
+    exitModal.classList.remove("open");
+}
+
+function exitApp() {
+
+    closeExitModal();
+    sessionPanel.classList.remove("open");
+
+    try { saveTemporary(); } catch (e) {}
+
+    // Нативные оболочки (Capacitor / Cordova)
+    try {
+        const cap = window.Capacitor && window.Capacitor.Plugins &&
+            window.Capacitor.Plugins.App;
+        if (cap && cap.exitApp) { cap.exitApp(); return; }
+    } catch (e) {}
+
+    try {
+        if (navigator.app && navigator.app.exitApp) {
+            navigator.app.exitApp();
+            return;
+        }
+    } catch (e) {}
+
+    // Браузер: закрыть вкладку может не получиться — тогда показываем экран выхода
+    try { window.close(); } catch (e) {}
+
+    setTimeout(() => exitScreen.classList.add("show"), 250);
+}
+
+document.getElementById("exitApp").onclick = openExitModal;
+document.getElementById("cancelExit").onclick = closeExitModal;
+document.getElementById("confirmExit").onclick = exitApp;
+document.getElementById("returnFromExit").onclick = () => {
+    exitScreen.classList.remove("show");
+};
+
+exitModal.addEventListener("pointerdown", event => {
+    if (event.target === exitModal) closeExitModal();
+});
+
+/* SESSION PANEL */
+
+document.getElementById("menuButton").onclick = () => {
+    sessionPanel.classList.add("open");
+};
+
+document.getElementById("closeSessionPanel").onclick = () => {
+    sessionPanel.classList.remove("open");
+};
+
+function renderSessions() {
+    const list = document.getElementById("sessionList");
+    list.innerHTML = "";
+
+    document.getElementById("saveSession").style.display =
+        currentSessionId ? "none" : "block";
+
+    savedSessions.forEach((session, index) => {
+
+        const item = document.createElement("div");
+        item.className = "session-item";
+        item.style.animationDelay = (index * 35) + "ms";
+
+        if (session.id === currentSessionId) {
+            item.classList.add("active");
+        }
+
+        const name = document.createElement("span");
+        name.className = "session-name";
+        name.textContent = session.name;
+
+        name.onclick = () => {
+            openSession(session.id);
+        };
+
+        const rename = document.createElement("button");
+        rename.className = "rename-button";
+        rename.textContent = "✎";
+        rename.title = "Переименовать";
+
+        rename.onclick = event => {
+            event.stopPropagation();
+
+            renamingSessionId = session.id;
+
+            deleteArmed = false;
+
+            const deleteButton = document.getElementById("deleteSession");
+            deleteButton.textContent = "Удалить";
+            deleteButton.style.display = "block";
+
+            document.getElementById("modalTitle").textContent =
+                "Новое название сессии";
+            document.getElementById("sessionName").value =
+                session.name;
+            document.getElementById("modal").classList.add("open");
+            document.getElementById("sessionName").focus();
+        };
+
+        item.append(name, rename);
+        list.appendChild(item);
+    });
+}
+
+/* CREATE SESSION */
+
+let renamingSessionId = null;
+let deleteArmed = false;
+let savingSession = false;
+
+function resetModalState() {
+    renamingSessionId = null;
+    deleteArmed = false;
+    savingSession = false;
+
+    const deleteButton = document.getElementById("deleteSession");
+    deleteButton.style.display = "none";
+    deleteButton.textContent = "Удалить";
+
+    document.getElementById("modalTitle").textContent =
+        "Название новой сессии";
+}
+
+document.getElementById("newSession").onclick = () => {
+    resetModalState();
+    document.getElementById("modal").classList.add("open");
+    document.getElementById("sessionName").value = "";
+    document.getElementById("sessionName").focus();
+};
+
+document.getElementById("saveSession").onclick = () => {
+    resetModalState();
+    savingSession = true;
+
+    document.getElementById("modalTitle").textContent =
+        "Название сессии";
+    document.getElementById("modal").classList.add("open");
+    document.getElementById("sessionName").value = "";
+    document.getElementById("sessionName").focus();
+};
+
+document.getElementById("deleteSession").onclick = () => {
+
+    if (!renamingSessionId) return;
+
+    // Первое нажатие — подтверждение, второе — удаление
+    if (!deleteArmed) {
+        deleteArmed = true;
+        document.getElementById("deleteSession").textContent =
+            "Точно удалить?";
+        return;
+    }
+
+    savedSessions = savedSessions.filter(
+        s => s.id !== renamingSessionId
+    );
+
+    // Если удалена активная сессия, текущее поле остаётся как временное
+    if (currentSessionId === renamingSessionId) {
+        currentSessionId = null;
+    }
+
+    saveSessions();
+    saveTemporary();
+    renderSessions();
+
+    document.getElementById("modal").classList.remove("open");
+    resetModalState();
+};
+
+document.getElementById("cancelModal").onclick = () => {
+    document.getElementById("modal").classList.remove("open");
+    resetModalState();
+};
+
+document.getElementById("confirmModal").onclick = () => {
+
+    const name = document.getElementById("sessionName")
+        .value.trim();
+
+    if (!name) {
+        document.getElementById("sessionName").focus();
+        return;
+    }
+
+    // Сохранение текущей временной сессии со всеми нодами и связями
+    if (savingSession) {
+
+        const saved = {
+            id: newId(),
+            name,
+            nodes: JSON.parse(JSON.stringify(nodes)),
+            connections: JSON.parse(JSON.stringify(connections)),
+            nextNodeId
+        };
+
+        savedSessions.unshift(saved);
+
+        currentSessionId = saved.id;
+
+        saveSessions();
+        saveTemporary();
+        renderSessions();
+
+        document.getElementById("modal").classList.remove("open");
+        resetModalState();
+
+        sessionPanel.classList.remove("open");
+        return;
+    }
+
+    // Переименование существующей сессии (кнопка ✎ в списке)
+    if (renamingSessionId) {
+
+        const target = savedSessions.find(
+            s => s.id === renamingSessionId
+        );
+
+        if (target) {
+            target.name = name;
+            saveSessions();
+            renderSessions();
+        }
+
+        document.getElementById("modal").classList.remove("open");
+        resetModalState();
+        return;
+    }
+
+    // Сохраняем текущее состояние в активную сессию перед переключением
+    updateSavedSession();
+
+    const session = {
+        id: newId(),
+        name,
+        nodes: [],
+        connections: [],
+        nextNodeId: 1
+    };
+
+    savedSessions.unshift(session);
+
+    currentSessionId = session.id;
+
+    nodes = [];
+    connections = [];
+    nextNodeId = 1;
+
+    view = { x: 0, y: 0, scale: 1 };
+    preEditView = null;
+    applyView();
+    setMultiMode(false);
+
+    resetRopes();
+
+    closeEditor();
+    renderNodes();
+    renderConnections();
+
+    resetHistory();
+
+    saveSessions();
+    saveTemporary();
+    renderSessions();
+
+    document.getElementById("modal").classList.remove("open");
+
+    sessionPanel.classList.remove("open");
+};
+
+/* OPEN SAVED SESSION */
+
+function openSession(id) {
+
+    const session = savedSessions.find(s => s.id === id);
+
+    if (!session) return;
+
+    currentSessionId = id;
+
+    nodes = JSON.parse(JSON.stringify(session.nodes || []));
+    connections = JSON.parse(
+        JSON.stringify(session.connections || [])
+    );
+
+    nextNodeId = session.nextNodeId || 1;
+
+    setMultiMode(false);
+    resetRopes();
+
+    closeEditor();
+    renderNodes();
+    renderConnections();
+    resetHistory();
+    saveTemporary();
+    renderSessions();
+
+    sessionPanel.classList.remove("open");
+}
+
+/* UPDATE BUTTON */
+
+function resetSession() {
+
+    // Сохраняем текущее состояние в активную сессию перед сбросом
+    updateSavedSession();
+
+    nodes = [];
+    connections = [];
+    nextNodeId = 1;
+    currentSessionId = null;
+
+    view = { x: 0, y: 0, scale: 1 };
+    preEditView = null;
+    applyView();
+    setMultiMode(false);
+
+    resetRopes();
+
+    clearSelection();
+    closeEditor();
+
+    clearTemporary();
+
+    renderNodes();
+    renderConnections();
+    renderSessions();
+    resetHistory();
+    saveTemporary();
+}
+
+/* Подтверждение сброса: слева от кнопки всплывает «Сбросить сессию?» */
+
+const resetConfirm = document.getElementById("resetConfirm");
+let resetConfirmTimer = 0;
+
+function hideResetConfirm() {
+    clearTimeout(resetConfirmTimer);
+    resetConfirm.classList.remove("show");
+}
+
+function showResetConfirm() {
+    resetConfirm.classList.add("show");
+    clearTimeout(resetConfirmTimer);
+    resetConfirmTimer = setTimeout(hideResetConfirm, 6000);
+}
+
+actionButton.onclick = () => {
+
+    if (selectedNode) return;
+
+    if (resetConfirm.classList.contains("show")) {
+        hideResetConfirm();
+    } else {
+        showResetConfirm();
+    }
+};
+
+resetConfirm.onclick = () => {
+    hideResetConfirm();
+    resetSession();
+};
+
+document.addEventListener("pointerdown", event => {
+
+    if (!resetConfirm.classList.contains("show")) return;
+
+    if (event.target.closest("#resetConfirm, #actionButton")) return;
+
+    hideResetConfirm();
+});
+
+/* MOVE MODE BUTTON */
+
+moveButton.onclick = () => {
+
+    moveMode = !moveMode;
+
+    moveButton.classList.toggle("active", moveMode);
+
+    if (!moveMode) {
+        clearTimeout(pressTimer);
+        dragging = null;
+        wakeSpring();
+    }
+};
+
+/* NODE CREATION */
+
+canvas.addEventListener("dblclick", event => {
+
+    if (event.target.closest(".node")) return;
+
+    const rect = canvas.getBoundingClientRect();
+
+    const x = (event.clientX - rect.left - view.x) / view.scale;
+    const y = (event.clientY - rect.top - view.y) / view.scale;
+
+    createNode(x - 95, y - 35);
+});
+
+function createNode(x, y) {
+
+    const node = {
+        id: nextNodeId++,
+        x,
+        y,
+        name: "Новый нод",
+        description: ""
+    };
+
+    nodes.push(node);
+
+    spawnId = node.id;
+
+    renderNodes();
+    saveTemporary();
+    commitHistory("создание нода");
+}
+
+/* NODE RENDERING (на столе — только название) */
+
+function renderNodes() {
+
+    world.querySelectorAll(".node").forEach(el => el.remove());
+    nodeEls.clear();
+
+    nodes.forEach(node => {
+
+        const element = document.createElement("div");
+
+        element.className = "node";
+
+        if (selectedNode === node.id) {
+            element.classList.add("selected");
+        }
+
+        if (spawnId === node.id) {
+            element.classList.add("spawn");
+        }
+
+        if (multiSelected.has(node.id)) {
+            element.classList.add("multi-selected");
+        }
+
+        element.dataset.id = node.id;
+
+        element.style.left = node.x + "px";
+        element.style.top = node.y + "px";
+
+        const title = document.createElement("div");
+        title.className = "node-title";
+        title.textContent = node.name;
+
+        const input = document.createElement("div");
+        input.className = "node-port input";
+
+        const output = document.createElement("div");
+        output.className = "node-port output";
+
+        element.append(title, input, output);
+
+        applyNodeColor(element, node.color);
+        applyNodeSize(element, node);
+
+        // Ручки изменения размера (видны только в режиме изменения размера)
+        ["nw", "n", "ne", "e", "se", "s", "sw", "w"].forEach(dir => {
+            const handle = document.createElement("div");
+            handle.className = "rz rz-" + dir;
+            handle.addEventListener("pointerdown", event => {
+                startResize(event, node, dir);
+            });
+            element.appendChild(handle);
+        });
+
+        element.addEventListener("pointerdown", event => {
+            handleNodePointerDown(event, node);
+        });
+
+        element.addEventListener("click", event => {
+            if (suppressClick) {
+                suppressClick = false;
+                return;
+            }
+
+            if (connecting) return;
+
+            // Выбор нескольких: нажатие добавляет нод в выбор или убирает
+            if (multiMode && !editing) {
+                toggleMultiSelect(node.id);
+                return;
+            }
+
+            // В режиме редактирования клик по ноду переключает панель на него
+            if (editing) {
+                focusNode(node.id, null);
+                return;
+            }
+
+            selectNode(node.id);
+        });
+
+        world.appendChild(element);
+        nodeEls.set(node.id, element);
+    });
+
+    spawnId = null;
+
+    renderConnections();
+}
+
+/* NODE SELECTION */
+
+function updateSelectedClasses() {
+
+    world.querySelectorAll(".node").forEach(el => {
+        el.classList.toggle(
+            "selected",
+            Number(el.dataset.id) === selectedNode
+        );
+    });
+}
+
+function selectNode(id) {
+
+    selectedNode = id;
+
+    updateSelectedClasses();
+
+    actionButton.textContent = "✎";
+    actionButton.title = "Редактировать нод";
+
+    hideResetConfirm();
+    hideGroupPalette();
+    deselectConnection();
+
+    updateButtons();
+}
+
+function clearSelection() {
+
+    selectedNode = null;
+
+    actionButton.textContent = "↻";
+    actionButton.title = "Новая временная сессия";
+
+    setResizeMode(false);
+    updateButtons();
+
+    updateSelectedClasses();
+}
+
+/* EDITOR + НАВИГАЦИЯ ПО СВЯЗАННЫМ НОДАМ */
+
+actionButton.addEventListener("click", () => {
+
+    if (!selectedNode) return;
+
+    openEditor();
+});
+
+/* Центр свободной области слева (или сверху на узких экранах) */
+function stageCenter() {
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    if (w <= 700) {
+        return { x: w / 2, y: (h * 0.44) / 2 };
+    }
+
+    const panelWidth = Math.min(520, Math.max(320, w * 0.42));
+
+    return { x: (w - panelWidth) / 2, y: h / 2 };
+}
+
+function smoothView() {
+    world.classList.add("smooth");
+    canvas.classList.add("smooth");
+    clearTimeout(smoothTimer);
+    smoothTimer = setTimeout(() => {
+        world.classList.remove("smooth");
+    canvas.classList.remove("smooth");
+    }, 400);
+}
+
+/* Во сколько раз приближается нод при редактировании */
+function editScale() {
+    return window.innerWidth <= 700 ? 1.3 : 1.5;
+}
+
+function centerOnNode(id, animate, scale) {
+
+    const node = nodes.find(n => n.id === id);
+    const element = nodeEls.get(id);
+
+    if (!node) return;
+
+    const w = element ? element.offsetWidth : 190;
+    const h = element ? element.offsetHeight : 70;
+
+    const center = stageCenter();
+    const k = scale || view.scale;
+
+    view.scale = k;
+    view.x = center.x - (node.x + w / 2) * k;
+    view.y = center.y - (node.y + h / 2) * k;
+
+    if (animate) smoothView();
+
+    applyView();
+}
+
+/* Связи: «Назад» (←) — ноды, ведущие в этот; «Вперёд» (→) — ноды, куда ведёт этот */
+function linkLists(id) {
+
+    const exists = n => nodes.some(node => node.id === n);
+
+    const prev = [...new Set(
+        connections.filter(c => c.to === id).map(c => c.from)
+    )].filter(exists);
+
+    const next = [...new Set(
+        connections.filter(c => c.from === id).map(c => c.to)
+    )].filter(exists);
+
+    // Нод, из которого мы только что пришли, всегда первый в списке
+    const first = (a, b) =>
+        (b === arrivedFrom) - (a === arrivedFrom);
+
+    prev.sort(first);
+    next.sort(first);
+
+    return { prev, next };
+}
+
+function nodeName(id) {
+    const node = nodes.find(n => n.id === id);
+    return node ? node.name : "";
+}
+
+function renderNav() {
+
+    const node = nodes.find(n => n.id === selectedNode);
+
+    if (!node) return;
+
+    const { prev, next } = linkLists(selectedNode);
+
+    navPrev.disabled = prev.length === 0;
+    navNext.disabled = next.length === 0;
+
+    document.getElementById("navPrevBadge").textContent =
+        prev.length > 1 ? prev.length : "";
+    document.getElementById("navNextBadge").textContent =
+        next.length > 1 ? next.length : "";
+
+    navPrev.title = prev.length === 0
+        ? "Нет главных нодов"
+        : prev.length === 1
+            ? "К главному «" + nodeName(prev[0]) + "»"
+            : "Главные ноды: " + prev.length;
+
+    navNext.title = next.length === 0
+        ? "Нет второстепенных нодов"
+        : next.length === 1
+            ? "К второстепенному «" + nodeName(next[0]) + "»"
+            : "Второстепенные ноды: " + next.length;
+
+    navCurrent.textContent = node.name;
+
+    document.getElementById("navHint").textContent =
+        "Главных: " + prev.length + " · Второстепенных: " + next.length;
+}
+
+function hideNavPopover() {
+    navPopover.classList.remove("open");
+    navPrev.classList.remove("open");
+    navNext.classList.remove("open");
+}
+
+function showNavPopover(dir, list) {
+
+    navPopover.innerHTML = "";
+
+    const title = document.createElement("div");
+    title.className = "nav-popover-title";
+    title.textContent = dir === "prev"
+        ? "Главные ноды — выберите, куда перейти"
+        : "Второстепенные ноды — выберите, куда перейти";
+    navPopover.appendChild(title);
+
+    list.forEach(id => {
+
+        const node = nodes.find(n => n.id === id);
+
+        if (!node) return;
+
+        const item = document.createElement("button");
+        item.className = "nav-item";
+
+        const name = document.createElement("div");
+        name.className = "nav-item-name";
+        name.textContent = node.name;
+        item.appendChild(name);
+
+        if (node.description) {
+            const desc = document.createElement("div");
+            desc.className = "nav-item-desc";
+            desc.textContent = node.description;
+            item.appendChild(desc);
+        }
+
+        // Строка: статус связи, рядом круг с цветом нода, затем пометка «пришли отсюда»
+        const meta = document.createElement("div");
+        meta.className = "nav-item-meta";
+
+        const role = document.createElement("span");
+        role.className = "nav-item-tag";
+        role.textContent = dir === "prev" ? "Главный" : "Второстепенный";
+        meta.appendChild(role);
+
+        const dot = document.createElement("span");
+        dot.className = "nav-item-dot";
+        dot.title = "Цвет нода";
+        dot.style.background = node.color
+            ? "linear-gradient(180deg," + mixColor(node.color, [255, 255, 255], 0.14) + "," + node.color + ")"
+            : "linear-gradient(180deg, #fbfbfc, #d5d7da)";
+        meta.appendChild(dot);
+
+        if (id === arrivedFrom) {
+            const tag = document.createElement("span");
+            tag.className = "nav-item-tag";
+            tag.textContent = "вы пришли отсюда";
+            meta.appendChild(tag);
+        }
+
+        item.appendChild(meta);
+
+        item.onclick = () => focusNode(id, selectedNode);
+
+        navPopover.appendChild(item);
+    });
+
+    navPrev.classList.toggle("open", dir === "prev");
+    navNext.classList.toggle("open", dir === "next");
+    navPopover.classList.add("open");
+}
+
+function navigate(dir) {
+
+    if (!editing) return;
+
+    const lists = linkLists(selectedNode);
+    const list = dir === "prev" ? lists.prev : lists.next;
+
+    if (!list.length) return;
+
+    // Одна связь — переходим сразу. Несколько — показываем список выбора
+    if (list.length === 1) {
+        focusNode(list[0], selectedNode);
+        return;
+    }
+
+    const sameOpen = navPopover.classList.contains("open") &&
+        (dir === "prev" ? navPrev : navNext).classList.contains("open");
+
+    hideNavPopover();
+
+    if (!sameOpen) showNavPopover(dir, list);
+}
+
+navPrev.onclick = () => navigate("prev");
+navNext.onclick = () => navigate("next");
+
+navCurrent.onclick = () => {
+    if (editing) centerOnNode(selectedNode, true, editScale());
+};
+
+/* Сохраняет правки из панели в нод (и в историю одним шагом) */
+function commitEditorChanges() {
+
+    if (!editing) return;
+
+    const node = nodes.find(n => n.id === selectedNode);
+
+    if (!node) return;
+
+    const name = nameInput.value.trim() || "Новый нод";
+    const description = descInput.value;
+    const color = editorColor || null;
+
+    if (
+        name === node.name &&
+        description === (node.description || "") &&
+        color === (node.color || null)
+    ) {
+        return;
+    }
+
+    node.name = name;
+    node.description = description;
+
+    if (color) node.color = color;
+    else delete node.color;
+
+    const element = nodeEls.get(node.id);
+
+    if (element) {
+        element.querySelector(".node-title").textContent = name;
+    }
+
+    wakeRopes();
+    saveTemporary();
+    updateSavedSession();
+    commitHistory("изменение нода «" + name + "»");
+}
+
+/* Открыть панель на ноде id: нод плавно встаёт в центр свободной области */
+function focusNode(id, fromId) {
+
+    const node = nodes.find(n => n.id === id);
+
+    if (!node) return;
+
+    if (editing) commitEditorChanges();
+
+    arrivedFrom = fromId === undefined ? null : fromId;
+
+    // Запоминаем вид стола, чтобы вернуть его после закрытия панели
+    if (!editing) preEditView = { ...view };
+
+    hideNavPopover();
+    selectNode(id);
+
+    editing = true;
+    document.body.classList.add("editing");
+
+    nameInput.value = node.name;
+    descInput.value = node.description || "";
+
+    setResizeMode(false);
+    editorColor = node.color || null;
+    updateSwatches();
+
+    renderNav();
+
+    const body = editorPanel.querySelector(".editor-body");
+    body.classList.remove("swap");
+    void body.offsetWidth;
+    body.classList.add("swap");
+
+    editorPanel.classList.add("open");
+
+    centerOnNode(id, true, editScale());
+}
+
+function openEditor() {
+    focusNode(selectedNode, null);
+}
+
+function closeEditor() {
+
+    const wasEditing = editing;
+
+    commitEditorChanges();
+
+    editing = false;
+    arrivedFrom = null;
+
+    document.body.classList.remove("editing");
+    editorPanel.classList.remove("open");
+
+    hideNavPopover();
+    clearSelection();
+
+    // Выходим из зума обратно к прежнему виду стола
+    if (wasEditing && preEditView) {
+        view = preEditView;
+        smoothView();
+        applyView();
+    }
+
+    preEditView = null;
+}
+
+document.getElementById("closeEditor").onclick = () => closeEditor();
+
+/* Название обновляется на ноде прямо во время ввода */
+nameInput.addEventListener("input", () => {
+
+    const element = nodeEls.get(selectedNode);
+
+    if (element) {
+        element.querySelector(".node-title").textContent =
+            nameInput.value.trim() || "Новый нод";
+        wakeRopes();
+    }
+
+    navCurrent.textContent = nameInput.value.trim() || "Новый нод";
+});
+
+document.getElementById("saveNode").onclick = () => {
+
+    commitEditorChanges();
+
+    closeEditor();
+};
+
+/* Закрываем список выбора при нажатии вне его */
+document.addEventListener("pointerdown", event => {
+
+    if (!navPopover.classList.contains("open")) return;
+
+    if (event.target.closest(".nav-popover, .nav-arrow")) return;
+
+    hideNavPopover();
+});
+
+window.addEventListener("resize", () => {
+    if (editing) centerOnNode(selectedNode, false);
+});
+
+/* ЦВЕТ НОДА: палитра тёмных оттенков; цвет текста подбирается автоматически */
+
+const PALETTE = [
+    { name: "Серый (по умолчанию)", value: null },
+    { name: "Графит", value: "#3f444b" },
+    { name: "Тёмно-красный", value: "#8e2b2b" },
+    { name: "Тёмно-оранжевый", value: "#a14f1a" },
+    { name: "Тёмно-жёлтый", value: "#8a6c0a" },
+    { name: "Тёмно-зелёный", value: "#2c6a3c" },
+    { name: "Тёмно-бирюзовый", value: "#1d6767" },
+    { name: "Тёмно-синий", value: "#264a85" },
+    { name: "Тёмно-фиолетовый", value: "#55398f" },
+    { name: "Тёмно-розовый", value: "#8f2f5b" },
+    { name: "Коричневый", value: "#684832" }
+];
+
+let editorColor = null;
+
+function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToCss(rgb) {
+    return "rgb(" + rgb.map(v => Math.round(v)).join(",") + ")";
+}
+
+function mixColor(hex, target, t) {
+    const a = hexToRgb(hex);
+    return rgbToCss(a.map((v, i) => v + (target[i] - v) * t));
+}
+
+function luminance(rgb) {
+    const [r, g, b] = rgb.map(v => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// Белый или чёрный — тот, что контрастнее к цвету нода
+function textColorFor(hex) {
+    const L = luminance(hexToRgb(hex));
+    const whiteContrast = 1.05 / (L + 0.05);
+    const blackContrast = (L + 0.05) / 0.06;
+    return whiteContrast >= blackContrast ? "#ffffff" : "#15171a";
+}
+
+function applyNodeColor(element, color) {
+
+    if (!element) return;
+
+    if (!color) {
+        ["--n-top", "--n-bot", "--n-border", "--n-text", "--n-tshadow"]
+            .forEach(v => element.style.removeProperty(v));
+        return;
+    }
+
+    const text = textColorFor(color);
+
+    element.style.setProperty("--n-top", mixColor(color, [255, 255, 255], 0.14));
+    element.style.setProperty("--n-bot", color);
+    element.style.setProperty("--n-border", mixColor(color, [0, 0, 0], 0.4));
+    element.style.setProperty("--n-text", text);
+    element.style.setProperty(
+        "--n-tshadow",
+        text === "#ffffff"
+            ? "0 1px 2px #00000066"
+            : "0 1px 0 #ffffff55"
+    );
+}
+
+function buildSwatches() {
+
+    colorRow.innerHTML = "";
+
+    PALETTE.forEach(item => {
+
+        const button = document.createElement("button");
+        button.className = "swatch";
+        button.title = item.name;
+        button.dataset.color = item.value || "";
+
+        button.style.background = item.value
+            ? "linear-gradient(180deg," + mixColor(item.value, [255, 255, 255], 0.14) + "," + item.value + ")"
+            : "linear-gradient(180deg, #fbfbfc, #d5d7da)";
+
+        button.onclick = () => {
+            editorColor = item.value;
+            updateSwatches();
+            applyNodeColor(nodeEls.get(selectedNode), editorColor);
+        };
+
+        colorRow.appendChild(button);
+    });
+}
+
+function updateSwatches() {
+
+    colorRow.querySelectorAll(".swatch").forEach(button => {
+        button.classList.toggle(
+            "selected",
+            (button.dataset.color || null) === editorColor
+        );
+    });
+}
+
+buildSwatches();
+
+/* РАЗМЕР НОДА: ручки по краям и в углах */
+
+const MIN_NODE_W = 90;
+const MIN_NODE_H = 44;
+const MAX_NODE_SIZE = 640;
+
+let resizeMode = false;
+let resizing = null;
+
+function applyNodeSize(element, node) {
+
+    if (!element) return;
+
+    const title = element.querySelector(".node-title");
+
+    if (node.w) element.style.width = node.w + "px";
+
+    if (node.h) {
+        element.style.height = node.h + "px";
+        element.style.minHeight = "0";
+    }
+
+    // Сколько строк названия помещается в нод
+    const lines = node.h ? Math.max(1, Math.floor((node.h - 28) / 18)) : 3;
+
+    if (title) title.style.webkitLineClamp = String(lines);
+}
+
+function setResizeMode(value) {
+
+    resizeMode = value;
+
+    resizeButton.classList.toggle("active", value);
+    document.body.classList.toggle("resizing", value);
+}
+
+resizeButton.onclick = () => {
+    if (selectedNode === null) return;
+    setResizeMode(!resizeMode);
+};
+
+function startResize(event, node, dir) {
+
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+
+    event.stopPropagation();
+    event.preventDefault();
+
+    const element = nodeEls.get(node.id);
+
+    resizing = {
+        id: node.id,
+        dir,
+        sx: event.clientX,
+        sy: event.clientY,
+        x: node.x,
+        y: node.y,
+        w: element.offsetWidth,
+        h: element.offsetHeight
+    };
+
+    try {
+        event.target.setPointerCapture(event.pointerId);
+    } catch {}
+}
+
+function updateResize(event) {
+
+    const node = nodes.find(n => n.id === resizing.id);
+    const element = nodeEls.get(resizing.id);
+
+    if (!node || !element) return;
+
+    const r = resizing;
+    const dx = (event.clientX - r.sx) / view.scale;
+    const dy = (event.clientY - r.sy) / view.scale;
+
+    let w = r.w;
+    let h = r.h;
+
+    if (r.dir.includes("e")) w = r.w + dx;
+    if (r.dir.includes("w")) w = r.w - dx;
+    if (r.dir.includes("s")) h = r.h + dy;
+    if (r.dir.includes("n")) h = r.h - dy;
+
+    w = Math.min(MAX_NODE_SIZE, Math.max(MIN_NODE_W, w));
+    h = Math.min(MAX_NODE_SIZE, Math.max(MIN_NODE_H, h));
+
+    // Противоположный край остаётся на месте
+    if (r.dir.includes("w")) node.x = r.x + (r.w - w);
+    if (r.dir.includes("n")) node.y = r.y + (r.h - h);
+
+    node.w = w;
+    node.h = h;
+
+    element.style.left = node.x + "px";
+    element.style.top = node.y + "px";
+
+    applyNodeSize(element, node);
+    wakeRopes();
+}
+
+function finishResize() {
+
+    const node = nodes.find(n => n.id === resizing.id);
+
+    resizing = null;
+
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 50);
+
+    if (!node) return;
+
+    saveTemporary();
+    updateSavedSession();
+    commitHistory("изменение размера нода «" + node.name + "»");
+}
+
+/* ВЫБОР НЕСКОЛЬКИХ НОДОВ
+   Кнопка внизу правого столбца включает режим: нажатие на нод добавляет его
+   в выбор или убирает. Выбранные ноды можно двигать вместе, красить, удалять
+   и отсоединять друг от друга. */
+
+const groupPalette = document.getElementById("groupPalette");
+
+function applyMultiClasses() {
+    nodeEls.forEach((el, id) => {
+        el.classList.toggle("multi-selected", multiSelected.has(id));
+    });
+}
+
+// Какие связи разорвёт кнопка «Разорвать»: между выбранными нодами,
+// а если выбран один нод — все его связи
+function groupConnections() {
+
+    if (multiSelected.size === 0) return [];
+
+    if (multiSelected.size === 1) {
+        return connections.filter(
+            c => multiSelected.has(c.from) || multiSelected.has(c.to)
+        );
+    }
+
+    return connections.filter(
+        c => multiSelected.has(c.from) && multiSelected.has(c.to)
+    );
+}
+
+// Правый столбец: кнопки выстраиваются сверху вниз без пустых мест,
+// а кнопка выбора нескольких нодов всегда замыкает столбец
+const RIGHT_TOP = 20;
+const RIGHT_STEP = 56;
+
+function placeRightStack(list, freshSet) {
+
+    list.forEach((el, index) => {
+
+        const top = (RIGHT_TOP + index * RIGHT_STEP) + "px";
+
+        if (el.style.top === top) return;
+
+        if (freshSet.has(el)) {
+            // Только что появилась — встаёт на место сразу, без пролёта
+            el.classList.add("snap");
+            el.style.top = top;
+            void el.offsetHeight;
+            requestAnimationFrame(() => el.classList.remove("snap"));
+        } else {
+            el.style.top = top;
+        }
+    });
+}
+
+function updateButtons() {
+
+    const single = selectedNode !== null;
+    const multiSel = multiMode && multiSelected.size > 0;
+
+    const setHidden = (el, hidden) => el.classList.toggle("is-hidden", hidden);
+
+    // Какие кнопки были скрыты до этого обновления
+    const fresh = new Set();
+    [actionButton, moveButton, resizeButton, deleteNodeButtonEl,
+     colorGroupButton, unlinkGroupButton, multiButton].forEach(el => {
+        if (el.classList.contains("is-hidden")) fresh.add(el);
+    });
+    if (historyBar.classList.contains("is-hidden")) {
+        fresh.add(undoButton);
+        fresh.add(redoButton);
+    }
+
+    // Верхняя кнопка (↻ / ✎) никогда не заменяется другой
+    setHidden(actionButton, false);
+    setHidden(moveButton, single || multiSel);
+    setHidden(resizeButton, !single);
+    setHidden(deleteNodeButtonEl, !(single || multiSel));
+    setHidden(historyBar, single || multiSel);
+    setHidden(multiButton, false);
+    setHidden(colorGroupButton, !multiSel);
+    setHidden(unlinkGroupButton, !multiSel);
+
+    const stack = [actionButton];
+
+    if (single) {
+        stack.push(resizeButton, deleteNodeButtonEl);
+    } else if (multiSel) {
+        stack.push(colorGroupButton, unlinkGroupButton, deleteNodeButtonEl);
+    } else {
+        stack.push(moveButton, undoButton, redoButton);
+    }
+
+    stack.push(multiButton);
+
+    placeRightStack(stack, fresh);
+
+    actionButton.textContent = single ? "✎" : "↻";
+    actionButton.title = single ? "Редактировать нод" : "Новая временная сессия";
+
+    multiButton.classList.toggle("active", multiMode);
+    multiBadge.textContent = multiSel ? String(multiSelected.size) : "";
+
+    deleteNodeButtonEl.title = multiSel
+        ? "Удалить выбранные ноды"
+        : "Удалить нод";
+
+    unlinkGroupButton.disabled = multiSel && groupConnections().length === 0;
+    unlinkGroupButton.title = multiSelected.size === 1
+        ? "Отсоединить нод от всех связей"
+        : "Разорвать связи между выбранными нодами";
+}
+
+function setMultiMode(value) {
+
+    if (value === multiMode) return;
+
+    multiMode = value;
+
+    if (value) {
+        deselectConnection();
+        hideResetConfirm();
+
+        // Нод, выбранный до этого, становится первым в группе
+        if (selectedNode !== null) {
+            const carried = selectedNode;
+            clearSelection();
+            multiSelected.add(carried);
+        }
+    } else {
+        multiSelected.clear();
+        hideGroupPalette();
+    }
+
+    applyMultiClasses();
+    updateButtons();
+}
+
+function toggleMultiSelect(id) {
+
+    if (multiSelected.has(id)) multiSelected.delete(id);
+    else multiSelected.add(id);
+
+    hideGroupPalette();
+    applyMultiClasses();
+    updateButtons();
+}
+
+multiButton.onclick = () => setMultiMode(!multiMode);
+
+/* Цвет сразу для всех выбранных */
+
+function hideGroupPalette() {
+    groupPalette.classList.remove("show");
+}
+
+function buildGroupSwatches() {
+
+    groupPalette.innerHTML = "";
+
+    PALETTE.forEach(item => {
+
+        const button = document.createElement("button");
+        button.className = "swatch";
+        button.title = item.name;
+
+        button.style.background = item.value
+            ? "linear-gradient(180deg," + mixColor(item.value, [255, 255, 255], 0.14) + "," + item.value + ")"
+            : "linear-gradient(180deg, #fbfbfc, #d5d7da)";
+
+        button.onclick = () => applyGroupColor(item.value);
+
+        groupPalette.appendChild(button);
+    });
+}
+
+function applyGroupColor(color) {
+
+    if (!multiSelected.size) return;
+
+    let changed = false;
+
+    nodes.forEach(node => {
+
+        if (!multiSelected.has(node.id)) return;
+
+        if ((node.color || null) !== (color || null)) changed = true;
+
+        if (color) node.color = color;
+        else delete node.color;
+
+        applyNodeColor(nodeEls.get(node.id), color);
+    });
+
+    hideGroupPalette();
+
+    if (!changed) return;
+
+    saveTemporary();
+    updateSavedSession();
+
+    commitHistory(
+        multiSelected.size === 1
+            ? "изменение цвета нода"
+            : "изменение цвета нодов (" + multiSelected.size + ")"
+    );
+}
+
+colorGroupButton.onclick = () => {
+
+    if (!multiSelected.size) return;
+
+    groupPalette.classList.toggle("show");
+};
+
+document.addEventListener("pointerdown", event => {
+
+    if (!groupPalette.classList.contains("show")) return;
+
+    if (event.target.closest("#groupPalette, #colorGroupButton")) return;
+
+    hideGroupPalette();
+});
+
+buildGroupSwatches();
+
+/* Удаление и отсоединение выбранных */
+
+function deleteMulti() {
+
+    const ids = new Set(multiSelected);
+
+    if (!ids.size) return;
+
+    const first = nodes.find(n => ids.has(n.id));
+
+    nodes = nodes.filter(n => !ids.has(n.id));
+
+    connections = connections.filter(
+        c => !ids.has(c.from) && !ids.has(c.to)
+    );
+
+    multiSelected.clear();
+
+    hideGroupPalette();
+    renderNodes();
+    updateButtons();
+
+    saveTemporary();
+    updateSavedSession();
+
+    commitHistory(
+        ids.size === 1
+            ? "удаление нода «" + (first ? first.name : "") + "»"
+            : "удаление нодов (" + ids.size + ")"
+    );
+}
+
+function unlinkMulti() {
+
+    const list = groupConnections();
+
+    if (!list.length) return;
+
+    const label = multiSelected.size === 1
+        ? "отсоединение нода «" + nodeName([...multiSelected][0]) + "» от связей"
+        : "разрыв связей между выбранными нодами (" + list.length + ")";
+
+    connections = connections.filter(c => !list.includes(c));
+
+    hideGroupPalette();
+    renderConnections();
+    updateButtons();
+
+    saveTemporary();
+    updateSavedSession();
+
+    commitHistory(label);
+}
+
+unlinkGroupButton.onclick = unlinkMulti;
+
+/* DELETE NODE */
+
+document.getElementById("deleteNodeButton").onclick = () => {
+
+    // Режим выбора нескольких: удаляем все выбранные ноды
+    if (multiMode && multiSelected.size) {
+        deleteMulti();
+        return;
+    }
+
+    if (!selectedNode) return;
+
+    const removed = nodes.find(node => node.id === selectedNode);
+    const removedName = removed ? removed.name : "";
+
+    nodes = nodes.filter(node => node.id !== selectedNode);
+
+    connections = connections.filter(connection =>
+        connection.from !== selectedNode &&
+        connection.to !== selectedNode
+    );
+
+    selectedNode = null;
+
+    closeEditor();
+
+    renderNodes();
+    renderConnections();
+
+    saveTemporary();
+    updateSavedSession();
+
+    commitHistory("удаление нода «" + removedName + "»");
+};
+
+/* SAVE CHANGES TO ACTIVE SESSION */
+
+function updateSavedSession() {
+
+    if (!currentSessionId) return;
+
+    const session = savedSessions.find(
+        s => s.id === currentSessionId
+    );
+
+    if (!session) return;
+
+    session.nodes = JSON.parse(JSON.stringify(nodes));
+    session.connections = JSON.parse(
+        JSON.stringify(connections)
+    );
+    session.nextNodeId = nextNodeId;
+
+    saveSessions();
+}
+
+/* PANNING (свободная область рабочего стола) */
+
+canvas.addEventListener("pointerdown", event => {
+
+    if (event.target.closest(".node")) return;
+
+    if (event.button !== 0 && event.pointerType === "mouse") {
+        return;
+    }
+
+    if (pinch) return;
+
+    // Ручное панорамирование прерывает плавный подъезд к ноду
+    world.classList.remove("smooth");
+    canvas.classList.remove("smooth");
+
+    const hitEl = event.target.closest ? event.target.closest(".conn-hit") : null;
+
+    panning = {
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+        hit: hitEl ? hitEl.dataset.key : null
+    };
+
+    try {
+        canvas.setPointerCapture(event.pointerId);
+    } catch {}
+});
+
+/* ZOOM */
+
+function clampScale(value) {
+    return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
+}
+
+// Масштаб вокруг точки экрана: точка под курсором остаётся на месте
+function zoomAt(clientX, clientY, newScale) {
+
+    const rect = canvas.getBoundingClientRect();
+    const k = clampScale(newScale);
+
+    const wx = (clientX - rect.left - view.x) / view.scale;
+    const wy = (clientY - rect.top - view.y) / view.scale;
+
+    view.scale = k;
+    view.x = clientX - rect.left - wx * k;
+    view.y = clientY - rect.top - wy * k;
+
+    applyView();
+}
+
+canvas.addEventListener("wheel", event => {
+
+    event.preventDefault();
+
+    world.classList.remove("smooth");
+    canvas.classList.remove("smooth");
+
+    let delta = event.deltaY;
+
+    if (event.deltaMode === 1) delta *= 16;
+
+    // Щипок на тачпаде приходит как ctrl+колесо с малыми значениями
+    const speed = event.ctrlKey ? 0.01 : 0.0015;
+
+    zoomAt(event.clientX, event.clientY, view.scale * Math.exp(-delta * speed));
+
+}, { passive: false });
+
+function startPinch() {
+
+    const [a, b] = [...touches.values()];
+
+    if (resizing) finishResize();
+
+    clearTimeout(pressTimer);
+
+    if (connecting) cancelConnection();
+
+    if (dragging) {
+        dragging = null;
+        wakeSpring();
+    }
+
+    panning = null;
+    pointerStart = null;
+
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 300);
+
+    world.classList.remove("smooth");
+    canvas.classList.remove("smooth");
+
+    const rect = canvas.getBoundingClientRect();
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+
+    pinch = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        scale: view.scale,
+        wx: (mx - rect.left - view.x) / view.scale,
+        wy: (my - rect.top - view.y) / view.scale
+    };
+}
+
+function updatePinch() {
+
+    if (!pinch || touches.size < 2) return;
+
+    const [a, b] = [...touches.values()];
+
+    const rect = canvas.getBoundingClientRect();
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+
+    const k = clampScale(pinch.scale * dist / pinch.dist);
+
+    // Двумя пальцами можно и приближать, и двигать стол
+    view.scale = k;
+    view.x = mx - rect.left - pinch.wx * k;
+    view.y = my - rect.top - pinch.wy * k;
+
+    applyView();
+}
+
+document.addEventListener("pointerdown", event => {
+
+    if (event.pointerType !== "touch") return;
+    if (!event.target.closest("#canvas")) return;
+
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    if (touches.size === 2) startPinch();
+
+}, true);
+
+function releaseTouch(event) {
+
+    touches.delete(event.pointerId);
+
+    if (touches.size < 2) pinch = null;
+}
+
+document.addEventListener("pointerup", releaseTouch, true);
+document.addEventListener("pointercancel", releaseTouch, true);
+
+/* NODE LONG PRESS: ПЕРЕМЕЩЕНИЕ / СОЕДИНЕНИЕ */
+
+function handleNodePointerDown(event, node) {
+
+    if (event.button !== 0 && event.pointerType === "mouse") {
+        return;
+    }
+
+    // В режиме редактирования ноды только переключаются кликом
+    if (editing || pinch) return;
+
+    lastPointer = { x: event.clientX, y: event.clientY };
+
+    // Сброс возможного «залипшего» состояния предыдущего жеста
+    panning = null;
+
+    if (dragging) {
+        dragging = null;
+        wakeSpring();
+    }
+
+    pointerStart = {
+        x: event.clientX,
+        y: event.clientY,
+        nodeId: node.id,
+        moved: false,
+        started: false,
+        longPressed: false
+    };
+
+    // Без задержки: перемещение или нить начинаются, как только палец/мышь
+    // сдвинулись на пару пикселей (см. pointermove), а простой клик выделяет нод
+}
+
+function startDragging(node, px, py) {
+
+    const rect = canvas.getBoundingClientRect();
+
+    // Если нод входит в выбор — остальные выбранные ноды едут вместе с ним
+    const group = [];
+
+    if (multiMode && multiSelected.has(node.id)) {
+        multiSelected.forEach(id => {
+            const other = nodes.find(n => n.id === id);
+            if (other && id !== node.id) {
+                group.push({ id, dx: other.x - node.x, dy: other.y - node.y });
+            }
+        });
+    }
+
+    dragging = {
+        id: node.id,
+        group,
+        offX: ((px ?? lastPointer.x) - rect.left - view.x) / view.scale - node.x,
+        offY: ((py ?? lastPointer.y) - rect.top - view.y) / view.scale - node.y
+    };
+
+    if (!autoPanFrame) {
+        autoPanFrame = requestAnimationFrame(autoPanLoop);
+    }
+}
+
+function moveDraggedNode() {
+
+    if (!dragging) return;
+
+    const node = nodes.find(n => n.id === dragging.id);
+
+    if (!node) return;
+
+    const rect = canvas.getBoundingClientRect();
+
+    // Нод не прыгает в точку пальца, а упруго стремится к ней
+    if (spring && spring.id !== node.id) {
+        finalizeSpring();
+    }
+
+    if (!spring) {
+        spring = {
+            id: node.id,
+            tx: node.x,
+            ty: node.y,
+            vx: 0,
+            vy: 0,
+            group: dragging.group || []
+        };
+    }
+
+    spring.tx = (lastPointer.x - rect.left - view.x) / view.scale - dragging.offX;
+    spring.ty = (lastPointer.y - rect.top - view.y) / view.scale - dragging.offY;
+
+    wakeSpring();
+}
+
+/* УПРУГОСТЬ НОДА */
+
+const SPRING_K = 0.3;
+const SPRING_D = 0.6;
+
+let spring = null;
+let springFrameId = 0;
+
+function followGroup(node, group) {
+
+    (group || []).forEach(item => {
+
+        const other = nodes.find(n => n.id === item.id);
+
+        if (other) {
+            other.x = node.x + item.dx;
+            other.y = node.y + item.dy;
+            setNodeElementPosition(other);
+        }
+    });
+}
+
+function setNodeElementPosition(node) {
+
+    const element = nodeEls.get(node.id);
+
+    if (element) {
+        element.style.left = node.x + "px";
+        element.style.top = node.y + "px";
+    }
+}
+
+function wakeSpring() {
+
+    if (springFrameId || !spring) return;
+
+    springFrameId = requestAnimationFrame(springFrame);
+}
+
+function finalizeSpring() {
+
+    if (!spring) return;
+
+    const node = nodes.find(n => n.id === spring.id);
+
+    if (node) {
+        node.x = spring.tx;
+        node.y = spring.ty;
+        setNodeElementPosition(node);
+        followGroup(node, spring.group);
+    }
+
+    const groupSize = spring.group ? spring.group.length : 0;
+
+    spring = null;
+
+    wakeRopes();
+    saveTemporary();
+    updateSavedSession();
+
+    if (node) {
+        commitHistory(
+            groupSize
+                ? "перемещение нодов (" + (groupSize + 1) + ")"
+                : "перемещение нода «" + node.name + "»"
+        );
+    }
+}
+
+function springFrame() {
+
+    springFrameId = 0;
+
+    if (!spring) return;
+
+    const node = nodes.find(n => n.id === spring.id);
+
+    if (!node) {
+        spring = null;
+        return;
+    }
+
+    spring.vx = (spring.vx + (spring.tx - node.x) * SPRING_K) * SPRING_D;
+    spring.vy = (spring.vy + (spring.ty - node.y) * SPRING_K) * SPRING_D;
+
+    node.x += spring.vx;
+    node.y += spring.vy;
+
+    setNodeElementPosition(node);
+    followGroup(node, spring.group);
+    wakeRopes();
+
+    const settled =
+        Math.abs(spring.tx - node.x) < 0.1 &&
+        Math.abs(spring.ty - node.y) < 0.1 &&
+        Math.abs(spring.vx) < 0.1 &&
+        Math.abs(spring.vy) < 0.1;
+
+    if (settled) {
+        // Пока палец держит нод, цикл спит и просыпается при движении
+        if (!dragging) finalizeSpring();
+        return;
+    }
+
+    springFrameId = requestAnimationFrame(springFrame);
+}
+
+function edgeSpeed(pos, size) {
+
+    if (pos < EDGE_ZONE) {
+        return Math.min(1, (EDGE_ZONE - pos) / EDGE_ZONE) * EDGE_SPEED;
+    }
+
+    if (size - pos < EDGE_ZONE) {
+        return -Math.min(1, (EDGE_ZONE - (size - pos)) / EDGE_ZONE) * EDGE_SPEED;
+    }
+
+    return 0;
+}
+
+function autoPanLoop() {
+
+    if (!dragging) {
+        autoPanFrame = 0;
+        return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+
+    const vx = edgeSpeed(lastPointer.x - rect.left, rect.width);
+    const vy = edgeSpeed(lastPointer.y - rect.top, rect.height);
+
+    if (vx || vy) {
+        view.x += vx;
+        view.y += vy;
+
+        applyView();
+        moveDraggedNode();
+    }
+
+    autoPanFrame = requestAnimationFrame(autoPanLoop);
+}
+
+document.addEventListener("pointermove", event => {
+
+    lastPointer = { x: event.clientX, y: event.clientY };
+
+    if (touches.has(event.pointerId)) {
+        touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+
+    if (resizing) {
+        updateResize(event);
+        return;
+    }
+
+    if (pinch) {
+        updatePinch();
+        return;
+    }
+
+    if (panning) {
+
+        const dx = event.clientX - panning.x;
+        const dy = event.clientY - panning.y;
+
+        if (!panning.moved &&
+            (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+            panning.moved = true;
+        }
+
+        if (panning.moved) {
+            view.x += dx;
+            view.y += dy;
+
+            panning.x = event.clientX;
+            panning.y = event.clientY;
+
+            applyView();
+        }
+
+        return;
+    }
+
+    if (!pointerStart) return;
+
+    const dx = event.clientX - pointerStart.x;
+    const dy = event.clientY - pointerStart.y;
+
+    // Порог 4 px отличает перетаскивание от обычного клика
+    if (!pointerStart.started && Math.hypot(dx, dy) > 4) {
+
+        pointerStart.started = true;
+        pointerStart.moved = true;
+        pointerStart.longPressed = true;
+
+        const node = nodes.find(n => n.id === pointerStart.nodeId);
+
+        if (node) {
+            if (multiMode) {
+                // Выбор нескольких: выбранные ноды двигаются вместе
+                startDragging(node, pointerStart.x, pointerStart.y);
+            } else if (moveMode) {
+                // Режим перемещения: нод сразу следует за пальцем
+                if (selectedNode !== node.id) selectNode(node.id);
+                startDragging(node, pointerStart.x, pointerStart.y);
+            } else {
+                // Обычный режим: сразу тянем нить
+                connecting = true;
+                startConnection(node.id);
+            }
+        }
+    }
+
+    if (connecting) {
+        drawTemporaryConnection(event.clientX, event.clientY);
+        return;
+    }
+
+    if (dragging) {
+        moveDraggedNode();
+    }
+});
+
+function endPointer(event) {
+
+    clearTimeout(pressTimer);
+
+    if (resizing) finishResize();
+
+    if (connecting) {
+
+        if (event.type === "pointerup") {
+
+            const target = document.elementFromPoint(
+                event.clientX,
+                event.clientY
+            );
+
+            const targetElement = target && target.closest(".node");
+
+            if (targetElement) {
+                finishConnection(Number(targetElement.dataset.id));
+            } else {
+                cancelConnection();
+            }
+
+        } else {
+            cancelConnection();
+        }
+    }
+
+    if (dragging) {
+        dragging = null;
+        wakeSpring();
+    }
+
+    if (pointerStart && (pointerStart.moved || pointerStart.longPressed)) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 50);
+    }
+
+    // Тап по нити выбирает её, тап по пустому месту снимает выбор нити
+    if (panning && !panning.moved) {
+        if (panning.hit) {
+            selectConnection(panning.hit);
+        } else {
+            deselectConnection();
+            hideGroupPalette();
+        }
+    }
+
+    // Обычный тап по свободной области снимает выделение
+    if (panning && !panning.moved && selectedNode !== null) {
+        closeEditor();
+    }
+
+    panning = null;
+    pointerStart = null;
+}
+
+document.addEventListener("pointerup", endPointer);
+document.addEventListener("pointercancel", endPointer);
+
+/* CONNECTIONS */
+
+let connectionSource = null;
+let temporaryLine = null;
+
+function startConnection(sourceId) {
+
+    connectionSource = sourceId;
+
+    temporaryLine = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "path"
+    );
+
+    temporaryLine.setAttribute("class", "connection temp");
+
+    svg.appendChild(temporaryLine);
+
+    tempEnd = lastPointerWorld();
+
+    updateTemporaryLine();
+}
+
+function drawTemporaryConnection(x, y) {
+
+    if (!temporaryLine) return;
+
+    const rect = canvas.getBoundingClientRect();
+
+    tempEnd = {
+        x: (x - rect.left - view.x) / view.scale,
+        y: (y - rect.top - view.y) / view.scale
+    };
+
+    updateTemporaryLine();
+}
+
+function finishConnection(targetId) {
+
+    if (
+        connectionSource === null ||
+        connectionSource === targetId
+    ) {
+        cancelConnection();
+        return;
+    }
+
+    // Если нить уже протянута от A к B, обратно (от B к A) протянуть нельзя:
+    // тот, от кого тянули, всегда Главный, тот, к кому, — Второстепенный
+    const reverse = connections.some(
+        c => c.from === targetId &&
+             c.to === connectionSource
+    );
+
+    if (reverse) {
+        cancelConnection();
+        return;
+    }
+
+    const exists = connections.some(
+        c => c.from === connectionSource &&
+             c.to === targetId
+    );
+
+    const sourceName = nodeName(connectionSource);
+
+    if (!exists) {
+        connections.push({
+            from: connectionSource,
+            to: targetId
+        });
+    }
+
+    cancelConnection();
+
+    ropeAnimateNew = true;
+
+    renderConnections();
+    updateButtons();
+    saveTemporary();
+    updateSavedSession();
+
+    if (!exists) {
+        commitHistory(
+            "связь «" + sourceName + "» → «" + nodeName(targetId) + "»"
+        );
+    }
+}
+
+function cancelConnection() {
+
+    if (temporaryLine) {
+        temporaryLine.remove();
+    }
+
+    temporaryLine = null;
+    tempEnd = null;
+    connectionSource = null;
+    connecting = false;
+}
+
+/* МАРШРУТИЗАЦИЯ НИТЕЙ
+   Физики нет. Каждая нить — аккуратная кривая, которая огибает ноды с запасом:
+   1) если плавная кривая между нодами ничего не задевает — рисуем её;
+   2) иначе строим кратчайший путь по «графу видимости» вокруг нодов
+      (с отступом) и скругляем углы. */
+
+const nodeEls = new Map();
+
+const NS = "http://www.w3.org/2000/svg";
+
+const ROUTE_MARGIN = 32;      // зазор от чужих нодов
+const ROUTE_END_MARGIN = 14;  // зазор от нодов самой связи
+const ROUTE_STUB = 36;        // прямой отрезок при выходе из нода
+const ROUTE_RADIUS = 40;      // скругление углов обходного пути
+const CURVE_CLEARANCE = 24;   // минимальный зазор для плавной кривой
+
+const SIDE_NORMALS = {
+    r: { x: 1, y: 0 },
+    l: { x: -1, y: 0 },
+    t: { x: 0, y: -1 },
+    b: { x: 0, y: 1 }
+};
+
+const ropes = new Map();      // key -> { hit, path }
+let ropeRenderQueued = false;
+let ropeSignature = "";
+
+function ropeKey(connection) {
+    return connection.from + "-" + connection.to;
+}
+
+function nodeRect(node) {
+
+    const el = nodeEls.get(node.id);
+
+    return {
+        x: node.x,
+        y: node.y,
+        w: el ? el.offsetWidth : 190,
+        h: el ? el.offsetHeight : 70
+    };
+}
+
+function sidePoint(r, side) {
+
+    if (side === "r") return { x: r.x + r.w, y: r.y + r.h / 2 };
+    if (side === "l") return { x: r.x, y: r.y + r.h / 2 };
+    if (side === "t") return { x: r.x + r.w / 2, y: r.y };
+
+    return { x: r.x + r.w / 2, y: r.y + r.h };
+}
+
+// Нити выходят из сторон, которые «смотрят» друг на друга
+function chooseSides(a, b) {
+
+    const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
+    const dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+
+    const horizontal =
+        Math.abs(dx) / ((a.w + b.w) / 2) >=
+        Math.abs(dy) / ((a.h + b.h) / 2);
+
+    if (horizontal) {
+        return dx >= 0 ? ["r", "l"] : ["l", "r"];
+    }
+
+    return dy >= 0 ? ["b", "t"] : ["t", "b"];
+}
+
+function pointInRect(p, r) {
+    return p.x > r.x1 + 0.5 && p.x < r.x2 - 0.5 &&
+           p.y > r.y1 + 0.5 && p.y < r.y2 - 0.5;
+}
+
+// Пересекает ли отрезок p–q внутренность прямоугольника (касание края не считается)
+function segHitsRect(p, q, r) {
+
+    const x1 = r.x1 + 1;
+    const y1 = r.y1 + 1;
+    const x2 = r.x2 - 1;
+    const y2 = r.y2 - 1;
+
+    if (x2 <= x1 || y2 <= y1) return false;
+
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+
+    let t0 = 0;
+    let t1 = 1;
+
+    const clip = (pp, qq) => {
+
+        if (pp === 0) return qq >= 0;
+
+        const t = qq / pp;
+
+        if (pp < 0) {
+            if (t > t1) return false;
+            if (t > t0) t0 = t;
+        } else {
+            if (t < t0) return false;
+            if (t < t1) t1 = t;
+        }
+
+        return true;
+    };
+
+    if (
+        !clip(-dx, p.x - x1) ||
+        !clip(dx, x2 - p.x) ||
+        !clip(-dy, p.y - y1) ||
+        !clip(dy, y2 - p.y)
+    ) {
+        return false;
+    }
+
+    return t1 - t0 > 1e-6;
+}
+
+// Кратчайший путь между S и T, огибающий прямоугольники obs (A* по графу видимости)
+function findRoute(S, T, obs) {
+
+    if (obs.some(r => pointInRect(S, r) || pointInRect(T, r))) return null;
+
+    const clear = (p, q) => !obs.some(r => segHitsRect(p, q, r));
+
+    if (clear(S, T)) return [S, T];
+
+    const pts = [S, T];
+
+    obs.forEach(r => {
+        [
+            { x: r.x1, y: r.y1 },
+            { x: r.x2, y: r.y1 },
+            { x: r.x2, y: r.y2 },
+            { x: r.x1, y: r.y2 }
+        ].forEach(p => {
+            if (!obs.some(o => o !== r && pointInRect(p, o))) pts.push(p);
+        });
+    });
+
+    const n = pts.length;
+    const g = new Array(n).fill(Infinity);
+    const prev = new Array(n).fill(-1);
+    const closed = new Array(n).fill(false);
+    const h = i => Math.hypot(pts[i].x - T.x, pts[i].y - T.y);
+
+    g[0] = 0;
+
+    const open = [0];
+
+    while (open.length) {
+
+        let best = 0;
+
+        for (let k = 1; k < open.length; k++) {
+            if (g[open[k]] + h(open[k]) < g[open[best]] + h(open[best])) {
+                best = k;
+            }
+        }
+
+        const cur = open.splice(best, 1)[0];
+
+        if (cur === 1) break;
+
+        closed[cur] = true;
+
+        for (let j = 0; j < n; j++) {
+
+            if (j === cur || closed[j]) continue;
+
+            const d = g[cur] + Math.hypot(
+                pts[cur].x - pts[j].x,
+                pts[cur].y - pts[j].y
+            );
+
+            if (d >= g[j]) continue;
+            if (!clear(pts[cur], pts[j])) continue;
+
+            g[j] = d;
+            prev[j] = cur;
+
+            if (!open.includes(j)) open.push(j);
+        }
+    }
+
+    if (prev[1] === -1) return null;
+
+    const path = [];
+
+    for (let i = 1; i !== -1; i = prev[i]) path.push(pts[i]);
+
+    return path.reverse();
+}
+
+// Ломаная со скруглёнными углами
+function roundedPath(P, radius) {
+
+    let d = `M ${P[0].x} ${P[0].y}`;
+
+    for (let i = 1; i < P.length - 1; i++) {
+
+        const prev = P[i - 1];
+        const cur = P[i];
+        const next = P[i + 1];
+
+        const l1 = Math.hypot(prev.x - cur.x, prev.y - cur.y);
+        const l2 = Math.hypot(next.x - cur.x, next.y - cur.y);
+
+        if (l1 < 0.01 || l2 < 0.01) continue;
+
+        const rr = Math.min(radius, l1 / 2, l2 / 2);
+
+        const p1 = {
+            x: cur.x + (prev.x - cur.x) / l1 * rr,
+            y: cur.y + (prev.y - cur.y) / l1 * rr
+        };
+
+        const p2 = {
+            x: cur.x + (next.x - cur.x) / l2 * rr,
+            y: cur.y + (next.y - cur.y) / l2 * rr
+        };
+
+        d += ` L ${p1.x} ${p1.y} Q ${cur.x} ${cur.y} ${p2.x} ${p2.y}`;
+    }
+
+    const last = P[P.length - 1];
+
+    d += ` L ${last.x} ${last.y}`;
+
+    return d;
+}
+
+function bezierIsClear(A, c1, c2, B, conn, rects) {
+
+    for (let i = 0; i <= 40; i++) {
+
+        const t = i / 40;
+        const u = 1 - t;
+
+        const p = {
+            x: u * u * u * A.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * B.x,
+            y: u * u * u * A.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * B.y
+        };
+
+        for (const [id, r] of rects) {
+
+            // Свои ноды — без зазора, чужие — с запасом
+            const m = (id === conn.from || id === conn.to) ? -2 : CURVE_CLEARANCE;
+
+            const box = {
+                x1: r.x - m,
+                y1: r.y - m,
+                x2: r.x + r.w + m,
+                y2: r.y + r.h + m
+            };
+
+            if (pointInRect(p, box)) return false;
+        }
+    }
+
+    return true;
+}
+
+function connectionPath(conn, rects) {
+
+    const a = rects.get(conn.from);
+    const b = rects.get(conn.to);
+
+    if (!a || !b) return "";
+
+    const [sa, sb] = chooseSides(a, b);
+
+    const A = sidePoint(a, sa);
+    const B = sidePoint(b, sb);
+    const nA = SIDE_NORMALS[sa];
+    const nB = SIDE_NORMALS[sb];
+
+    const dist = Math.hypot(B.x - A.x, B.y - A.y);
+    const k = Math.min(260, Math.max(60, dist * 0.4));
+
+    const c1 = { x: A.x + nA.x * k, y: A.y + nA.y * k };
+    const c2 = { x: B.x + nB.x * k, y: B.y + nB.y * k };
+
+    const curve =
+        `M ${A.x} ${A.y} C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${B.x} ${B.y}`;
+
+    // 1) Плавная кривая, если она ничего не задевает
+    if (bezierIsClear(A, c1, c2, B, conn, rects)) return curve;
+
+    // 2) Обход нодов
+    const S = { x: A.x + nA.x * ROUTE_STUB, y: A.y + nA.y * ROUTE_STUB };
+    const T = { x: B.x + nB.x * ROUTE_STUB, y: B.y + nB.y * ROUTE_STUB };
+
+    const obs = [];
+
+    rects.forEach((r, id) => {
+
+        const m = (id === conn.from || id === conn.to)
+            ? ROUTE_END_MARGIN
+            : ROUTE_MARGIN;
+
+        obs.push({
+            x1: r.x - m,
+            y1: r.y - m,
+            x2: r.x + r.w + m,
+            y2: r.y + r.h + m
+        });
+    });
+
+    const route = findRoute(S, T, obs);
+
+    if (!route) return curve;
+
+    return roundedPath([A, ...route, B], ROUTE_RADIUS);
+}
+
+/* Отрисовка */
+
+function renderPaths(force) {
+
+    const rects = new Map();
+
+    nodes.forEach(node => rects.set(node.id, nodeRect(node)));
+
+    // Если геометрия не менялась — пересчёт не нужен
+    let signature = "";
+
+    rects.forEach((r, id) => {
+        signature += id + ":" + Math.round(r.x * 2) + "," +
+            Math.round(r.y * 2) + "," + Math.round(r.w) + "," +
+            Math.round(r.h) + ";";
+    });
+
+    signature += "|" + connections.map(c => c.from + ">" + c.to).join(",");
+
+    if (!force && signature === ropeSignature) return;
+
+    ropeSignature = signature;
+
+    connections.forEach(connection => {
+
+        const rope = ropes.get(ropeKey(connection));
+
+        if (!rope) return;
+
+        const d = connectionPath(connection, rects);
+
+        rope.path.setAttribute("d", d);
+        rope.hit.setAttribute("d", d);
+    });
+
+    positionUnlink();
+}
+
+function wakeRopes() {
+
+    if (ropeRenderQueued) return;
+
+    ropeRenderQueued = true;
+
+    requestAnimationFrame(() => {
+        ropeRenderQueued = false;
+        renderPaths(false);
+    });
+}
+
+function resetRopes() {
+
+    ropes.forEach(rope => {
+        rope.hit.remove();
+        rope.path.remove();
+    });
+
+    ropes.clear();
+
+    ropeSignature = "";
+    selectedConn = null;
+    positionUnlink();
+
+    // Рабочее поле заменяется — упругое движение старого нода сбрасывается
+    spring = null;
+}
+
+function renderConnections() {
+
+    const keep = new Set();
+
+    connections.forEach(connection => {
+
+        const exists =
+            nodes.some(n => n.id === connection.from) &&
+            nodes.some(n => n.id === connection.to);
+
+        if (!exists) return;
+
+        const key = ropeKey(connection);
+
+        keep.add(key);
+
+        if (ropes.has(key)) return;
+
+        // Невидимая «толстая» линия для нажатия пальцем и видимая нить
+        const hit = document.createElementNS(NS, "path");
+        hit.setAttribute("class", "conn-hit");
+        hit.dataset.key = key;
+
+        const path = document.createElementNS(NS, "path");
+        path.setAttribute("class", "connection");
+
+        if (ropeAnimateNew) {
+            path.setAttribute("pathLength", "1");
+            path.classList.add("conn-draw");
+            path.addEventListener("animationend", () => {
+                path.classList.remove("conn-draw");
+            });
+        }
+
+        svg.appendChild(hit);
+        svg.appendChild(path);
+
+        ropes.set(key, { hit, path });
+    });
+
+    ropes.forEach((rope, key) => {
+        if (!keep.has(key)) {
+            rope.hit.remove();
+            rope.path.remove();
+            ropes.delete(key);
+
+            if (selectedConn && connKey(selectedConn) === key) {
+                selectedConn = null;
+            }
+        }
+    });
+
+    ropeAnimateNew = false;
+
+    renderPaths(true);
+    refreshConnSelection();
+}
+
+/* Временная нить, пока её тянут от нода к пальцу */
+
+function updateTemporaryLine() {
+
+    if (!temporaryLine || !tempEnd) return;
+
+    const source = nodes.find(n => n.id === connectionSource);
+
+    if (!source) return;
+
+    const r = nodeRect(source);
+
+    const dx = tempEnd.x - (r.x + r.w / 2);
+    const dy = tempEnd.y - (r.y + r.h / 2);
+
+    const side = Math.abs(dx) / (r.w / 2) >= Math.abs(dy) / (r.h / 2)
+        ? (dx >= 0 ? "r" : "l")
+        : (dy >= 0 ? "b" : "t");
+
+    const A = sidePoint(r, side);
+    const n = SIDE_NORMALS[side];
+
+    const dist = Math.hypot(tempEnd.x - A.x, tempEnd.y - A.y);
+    const k = Math.min(200, Math.max(30, dist * 0.4));
+
+    temporaryLine.setAttribute(
+        "d",
+        `M ${A.x} ${A.y} C ${A.x + n.x * k} ${A.y + n.y * k} ` +
+        `${tempEnd.x} ${tempEnd.y} ${tempEnd.x} ${tempEnd.y}`
+    );
+}
+
+/* РАЗРЫВ СВЯЗИ: нажми на нить — появится кнопка «Разорвать связь» */
+
+const unlinkPill = document.getElementById("unlinkConn");
+
+function connKey(c) {
+    return c.from + "-" + c.to;
+}
+
+function refreshConnSelection() {
+
+    ropes.forEach((rope, key) => {
+        rope.path.classList.toggle(
+            "selected",
+            !!selectedConn && key === connKey(selectedConn)
+        );
+    });
+
+    positionUnlink();
+}
+
+function selectConnection(key) {
+
+    const [from, to] = key.split("-").map(Number);
+
+    if (!connections.some(c => c.from === from && c.to === to)) return;
+
+    if (selectedNode !== null) closeEditor();
+
+    hideGroupPalette();
+
+    selectedConn = { from, to };
+
+    refreshConnSelection();
+}
+
+function deselectConnection() {
+
+    if (!selectedConn) return;
+
+    selectedConn = null;
+
+    refreshConnSelection();
+}
+
+// Кнопка висит посередине выбранной нити
+function positionUnlink() {
+
+    if (!selectedConn) {
+        unlinkPill.classList.remove("show");
+        return;
+    }
+
+    const rope = ropes.get(connKey(selectedConn));
+
+    let length = 0;
+
+    try {
+        length = rope ? rope.path.getTotalLength() : 0;
+    } catch {}
+
+    if (!length) {
+        unlinkPill.classList.remove("show");
+        return;
+    }
+
+    const point = rope.path.getPointAtLength(length / 2);
+    const rect = canvas.getBoundingClientRect();
+
+    unlinkPill.style.left = (rect.left + view.x + point.x * view.scale) + "px";
+    unlinkPill.style.top = (rect.top + view.y + point.y * view.scale) + "px";
+
+    unlinkPill.classList.add("show");
+}
+
+function unlinkSelectedConnection() {
+
+    if (!selectedConn) return;
+
+    const { from, to } = selectedConn;
+
+    const label =
+        "разрыв связи «" + nodeName(from) + "» → «" + nodeName(to) + "»";
+
+    connections = connections.filter(
+        c => !(c.from === from && c.to === to)
+    );
+
+    selectedConn = null;
+
+    renderConnections();
+    updateButtons();
+
+    saveTemporary();
+    updateSavedSession();
+
+    commitHistory(label);
+}
+
+unlinkPill.onclick = unlinkSelectedConnection;
+
+/* Контекстное меню при долгом нажатии прерывает перемещение */
+canvas.addEventListener("contextmenu", event => {
+    event.preventDefault();
+});
+
+/* KEYBOARD */
+
+document.addEventListener("keydown", event => {
+
+    const tag = (event.target.tagName || "").toLowerCase();
+    const typing = tag === "input" || tag === "textarea";
+
+    if (event.key === "Escape") {
+
+        if (exitModal.classList.contains("open")) {
+            closeExitModal();
+            return;
+        }
+
+        if (resetConfirm.classList.contains("show")) {
+            hideResetConfirm();
+            return;
+        }
+
+        if (groupPalette.classList.contains("show")) {
+            hideGroupPalette();
+            return;
+        }
+
+        if (selectedConn) {
+            deselectConnection();
+            return;
+        }
+
+        if (multiMode && !editorPanel.classList.contains("open")) {
+
+            if (multiSelected.size) {
+                multiSelected.clear();
+                applyMultiClasses();
+                updateButtons();
+            } else {
+                setMultiMode(false);
+            }
+
+            return;
+        }
+
+        if (navPopover.classList.contains("open")) {
+            hideNavPopover();
+        } else if (editorPanel.classList.contains("open")) {
+            closeEditor();
+        }
+
+        return;
+    }
+
+    if (typing) return;
+
+    // Delete / Backspace: разорвать выбранную нить или удалить выбранные ноды
+    if (event.key === "Delete" || event.key === "Backspace") {
+
+        if (selectedConn) {
+            event.preventDefault();
+            unlinkSelectedConnection();
+            return;
+        }
+
+        if (multiMode && multiSelected.size) {
+            event.preventDefault();
+            deleteMulti();
+            return;
+        }
+    }
+
+    const modal = document.getElementById("modal");
+
+    // Ctrl/Cmd+Z — назад, Ctrl/Cmd+Shift+Z или Ctrl/Cmd+Y — вперёд
+    if (event.ctrlKey || event.metaKey) {
+
+        if (selectedNode !== null || modal.classList.contains("open")) {
+            return;
+        }
+
+        if (event.code === "KeyZ") {
+            event.preventDefault();
+            event.shiftKey ? redo() : undo();
+        } else if (event.code === "KeyY") {
+            event.preventDefault();
+            redo();
+        }
+
+        return;
+    }
+
+    // В режиме редактирования стрелки клавиатуры ходят по связям
+    if (editing) {
+        if (event.key === "ArrowLeft") navigate("prev");
+        if (event.key === "ArrowRight") navigate("next");
+    }
+});
+
+/* РАБОТА БЕЗ ИНТЕРНЕТА
+   Всё приложение — один файл без внешних зависимостей, поэтому оно работает и из
+   локального файла. Если оно открыто по http(s), Service Worker сохраняет файлы
+   в кэш браузера: после первого открытия приложение запускается без сети. */
+
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+
+    window.addEventListener("load", () => {
+
+        const link = document.createElement("link");
+        link.rel = "manifest";
+        link.href = "manifest.webmanifest";
+        document.head.appendChild(link);
+
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+    });
+}
+
+/* START APPLICATION */
+
+function initialize() {
+
+    loadSessions();
+
+    const restored = restoreTemporary();
+
+    if (!restored) {
+        nodes = [];
+        connections = [];
+        nextNodeId = 1;
+        currentSessionId = null;
+    }
+
+    applyView();
+
+    renderSessions();
+    renderNodes();
+    renderConnections();
+
+    clearSelection();
+
+    // Историю «Назад / Вперёд» берём из кэша, если она соответствует полю
+    resetHistory();
+
+    if (
+        cachedHistory &&
+        Array.isArray(cachedHistory.entries) &&
+        cachedHistory.entries[cachedHistory.index] &&
+        cachedHistory.entries[cachedHistory.index].snap === takeSnapshot()
+    ) {
+        hist.entries = cachedHistory.entries;
+        hist.index = cachedHistory.index;
+        updateHistoryButtons();
+    }
+
+    cachedHistory = null;
+
+    // Просим браузер не удалять кэш при нехватке места
+    if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(() => {});
+    }
+}
+
+initialize();
+
+/* AUTOMATIC TEMPORARY SAVE */
+
+window.addEventListener("beforeunload", markTemporaryClosed);
+
+window.addEventListener("pagehide", markTemporaryClosed);
+
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveTemporary();
+});
+
+/* SAVE PERIODICALLY */
+
+setInterval(() => {
+    saveTemporary();
+    updateSavedSession();
+}, 3000);
+
+</script>
+    <link rel="manifest" href="./manifest.webmanifest">
+
+<script>
+if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./service-worker.js");
+    });
+}
+    /* СОЗДАНИЕ НОДА ДВОЙНЫМ ТАПОМ ПО ПУСТОМУ МЕСТУ (touch) */
+(function () {
+
+    const MAX_TAP_MS = 300;      // тап должен быть коротким
+    const DOUBLE_TAP_MS = 350;   // максимум между двумя тапами
+    const DOUBLE_TAP_DIST = 30;  // тапы должны быть рядом, px
+    const MOVE_LIMIT = 10;       // сдвиг больше — это не тап
+
+    let tap = null;
+    let lastTap = null;
+    let lastTouchCreate = 0;
+
+    document.addEventListener("pointerdown", event => {
+
+        if (event.pointerType !== "touch") return;
+
+        // Второй палец (щипок) отменяет тап
+        if (!event.isPrimary) {
+            tap = null;
+            lastTap = null;
+            return;
+        }
+
+        // Только пустое место стола, не нод
+        if (!event.target.closest("#canvas") || event.target.closest(".node")) {
+            tap = null;
+            return;
+        }
+
+        tap = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            time: Date.now()
+        };
+    }, true);
+
+    document.addEventListener("pointermove", event => {
+
+        if (!tap || event.pointerId !== tap.id) return;
+
+        if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > MOVE_LIMIT) {
+            tap = null;
+            lastTap = null;
+        }
+    }, true);
+
+    document.addEventListener("pointercancel", () => {
+        tap = null;
+        lastTap = null;
+    }, true);
+
+    document.addEventListener("pointerup", event => {
+
+        if (!tap || event.pointerId !== tap.id) return;
+
+        const current = tap;
+        tap = null;
+
+        const now = Date.now();
+
+        if (now - current.time > MAX_TAP_MS) {
+            lastTap = null;
+            return;
+        }
+
+        if (
+            lastTap &&
+            now - lastTap.time < DOUBLE_TAP_MS &&
+            Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < DOUBLE_TAP_DIST
+        ) {
+            lastTap = null;
+            lastTouchCreate = now;
+
+            const rect = canvas.getBoundingClientRect();
+
+            const x = (event.clientX - rect.left - view.x) / view.scale;
+            const y = (event.clientY - rect.top - view.y) / view.scale;
+
+            createNode(x - 95, y - 35);
+
+        } else {
+            lastTap = { x: event.clientX, y: event.clientY, time: now };
+        }
+    }, true);
+
+    // Если браузер после двойного тапа сам пришлёт dblclick — не создаём второй нод
+    document.addEventListener("dblclick", event => {
+
+        if (Date.now() - lastTouchCreate < 800) {
+            event.stopPropagation();
+            event.preventDefault();
+        }
+    }, true);
+
+})();
+    /* ЗАПРЕТ ЗУМА СТРАНИЦЫ БРАУЗЕРОМ (зум внутри приложения не затрагивается) */
+
+// Safari на iPhone/iPad: жесты щипка по странице
+["gesturestart", "gesturechange", "gestureend"].forEach(type => {
+    document.addEventListener(type, event => event.preventDefault());
+});
+
+// Щипок двумя пальцами в любом месте страницы
+document.addEventListener("touchmove", event => {
+    if (event.touches.length > 1) event.preventDefault();
+}, { passive: false });
+
+// Двойной тап по странице (кроме полей ввода, чтобы работал текст)
+let lastTouchEnd = 0;
+
+document.addEventListener("touchend", event => {
+
+    const now = Date.now();
+
+    if (now - lastTouchEnd < 350 && !event.target.closest("input, textarea")) {
+        event.preventDefault();
+    }
+
+    lastTouchEnd = now;
+}, { passive: false });
+
+</script>
+
+</body>
+</html>
