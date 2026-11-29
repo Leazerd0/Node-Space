@@ -1,0 +1,18 @@
+{
+    "name": "Node Workspace",
+    "short_name": "Nodes",
+    "description": "Рабочий стол с нодами и связями. Работает без интернета.",
+    "lang": "ru",
+    "start_url": "./node_workspace.html",
+    "scope": "./",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#cdcfd2",
+    "theme_color": "#cdcfd2",
+    "icons": [
+        { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+        { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    ]
+}
