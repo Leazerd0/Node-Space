@@ -3,7 +3,7 @@
     "short_name": "Nodes",
     "description": "Рабочий стол с нодами и связями. Работает без интернета.",
     "lang": "ru",
-    "start_url": "./node_workspace.html",
+    "start_url": "./index.html",
     "scope": "./",
     "display": "standalone",
     "orientation": "any",
