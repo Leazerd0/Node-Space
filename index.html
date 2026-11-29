@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Node Workspace</title>
 <meta name="theme-color" content="#cdcfd2">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -986,6 +986,17 @@ body.resizing .node.selected {
     .node {
         width: 165px;
     }
+}
+    /* Запрет зума самой страницы браузером (двойной тап, щипок вне стола) */
+html, body {
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+/* iOS Safari приближает страницу при фокусе на поле, если шрифт меньше 16px */
+input, textarea {
+    font-size: 16px !important;
 }
 </style>
 </head>
@@ -3687,6 +3698,128 @@ if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./service-worker.js");
     });
 }
+    /* СОЗДАНИЕ НОДА ДВОЙНЫМ ТАПОМ ПО ПУСТОМУ МЕСТУ (touch) */
+(function () {
+
+    const MAX_TAP_MS = 300;      // тап должен быть коротким
+    const DOUBLE_TAP_MS = 350;   // максимум между двумя тапами
+    const DOUBLE_TAP_DIST = 30;  // тапы должны быть рядом, px
+    const MOVE_LIMIT = 10;       // сдвиг больше — это не тап
+
+    let tap = null;
+    let lastTap = null;
+    let lastTouchCreate = 0;
+
+    document.addEventListener("pointerdown", event => {
+
+        if (event.pointerType !== "touch") return;
+
+        // Второй палец (щипок) отменяет тап
+        if (!event.isPrimary) {
+            tap = null;
+            lastTap = null;
+            return;
+        }
+
+        // Только пустое место стола, не нод
+        if (!event.target.closest("#canvas") || event.target.closest(".node")) {
+            tap = null;
+            return;
+        }
+
+        tap = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            time: Date.now()
+        };
+    }, true);
+
+    document.addEventListener("pointermove", event => {
+
+        if (!tap || event.pointerId !== tap.id) return;
+
+        if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > MOVE_LIMIT) {
+            tap = null;
+            lastTap = null;
+        }
+    }, true);
+
+    document.addEventListener("pointercancel", () => {
+        tap = null;
+        lastTap = null;
+    }, true);
+
+    document.addEventListener("pointerup", event => {
+
+        if (!tap || event.pointerId !== tap.id) return;
+
+        const current = tap;
+        tap = null;
+
+        const now = Date.now();
+
+        if (now - current.time > MAX_TAP_MS) {
+            lastTap = null;
+            return;
+        }
+
+        if (
+            lastTap &&
+            now - lastTap.time < DOUBLE_TAP_MS &&
+            Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < DOUBLE_TAP_DIST
+        ) {
+            lastTap = null;
+            lastTouchCreate = now;
+
+            const rect = canvas.getBoundingClientRect();
+
+            const x = (event.clientX - rect.left - view.x) / view.scale;
+            const y = (event.clientY - rect.top - view.y) / view.scale;
+
+            createNode(x - 95, y - 35);
+
+        } else {
+            lastTap = { x: event.clientX, y: event.clientY, time: now };
+        }
+    }, true);
+
+    // Если браузер после двойного тапа сам пришлёт dblclick — не создаём второй нод
+    document.addEventListener("dblclick", event => {
+
+        if (Date.now() - lastTouchCreate < 800) {
+            event.stopPropagation();
+            event.preventDefault();
+        }
+    }, true);
+
+})();
+    /* ЗАПРЕТ ЗУМА СТРАНИЦЫ БРАУЗЕРОМ (зум внутри приложения не затрагивается) */
+
+// Safari на iPhone/iPad: жесты щипка по странице
+["gesturestart", "gesturechange", "gestureend"].forEach(type => {
+    document.addEventListener(type, event => event.preventDefault());
+});
+
+// Щипок двумя пальцами в любом месте страницы
+document.addEventListener("touchmove", event => {
+    if (event.touches.length > 1) event.preventDefault();
+}, { passive: false });
+
+// Двойной тап по странице (кроме полей ввода, чтобы работал текст)
+let lastTouchEnd = 0;
+
+document.addEventListener("touchend", event => {
+
+    const now = Date.now();
+
+    if (now - lastTouchEnd < 350 && !event.target.closest("input, textarea")) {
+        event.preventDefault();
+    }
+
+    lastTouchEnd = now;
+}, { passive: false });
+
 </script>
 
 </body>
