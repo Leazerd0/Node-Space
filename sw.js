@@ -4,7 +4,7 @@ const CACHE = "node-workspace-v1";
 
 const ASSETS = [
     "./",
-    "./node_workspace.html",
+    "./index.html",
     "./manifest.webmanifest",
     "./icon.svg",
     "./icon-192.png",
@@ -48,7 +48,7 @@ function networkFirst(request) {
 
     return Promise.race([network, timeout]).catch(() =>
         caches.match(request, { ignoreSearch: true })
-            .then(cached => cached || caches.match("./node_workspace.html"))
+            .then(cached => cached || caches.match("./index.html"))
             .then(cached => cached || network)
     );
 }
